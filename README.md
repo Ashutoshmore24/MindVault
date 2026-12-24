@@ -2,9 +2,10 @@
 
 MindVault is a full-stack notes application for capturing, organizing, and searching personal notes with Google OAuth 2.0 authentication, cloud media storage, fuzzy full-text search, and a responsive dark/light interface.
 
-## Live Demo
+## 🚀 Live Demo
 
 - **Production:** [https://mindvault-0kwn.onrender.com](https://mindvault-0kwn.onrender.com)
+- **Preview:** [https://preview-2dtv--mindvault.amplify.app/](https://preview-2dtv--mindvault.amplify.app/)
 
 ---
 
