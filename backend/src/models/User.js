@@ -17,7 +17,11 @@ const userSchema = new mongoose.Schema({
     avatar: [{
         type: String,
         default: ""
-    }]
+    }],
+    avatarPublicId: {
+        type: String,
+        default: ""
+    }
 }, { timestamps: true });
 
 const User = mongoose.model("User", userSchema);

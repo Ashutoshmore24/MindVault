@@ -8,9 +8,9 @@ export default function LoginPage() {
     : '/auth/google';
   
   return (
-    <div className="flex items-center justify-center min-h-screen px-4">
+    <div className="flex items-center justify-center min-h-[100dvh] px-4 py-8">
       {/* Login Card Wrapper */}
-      <div className="flex flex-col items-center w-full max-w-md gap-6 p-8 text-center border shadow-2xl bg-neutral/80 backdrop-blur-md border-emerald-500/20 rounded-2xl shadow-emerald-950/50">
+      <div className="flex flex-col items-center w-full max-w-md gap-6 p-6 text-center border shadow-2xl sm:p-8 bg-neutral/80 backdrop-blur-md border-emerald-500/20 rounded-2xl shadow-emerald-950/50">
         
         {/* Animated Icon / Brand Identity */}
         <div className="relative group">
@@ -65,7 +65,7 @@ export default function LoginPage() {
         </a>
 
         {/* Footer Note */}
-        <span className="text-xs tracking-widertext-neutral-content/40">
+        <span className="text-xs tracking-wider text-neutral-content/40">
           Please Sign in with your Google account to access your secure vault.
         </span>
       </div>

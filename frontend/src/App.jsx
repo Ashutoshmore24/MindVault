@@ -7,6 +7,7 @@ import CreatePage from "./pages/CreatePage.jsx";
 import NoteDetail from "./pages/NoteDetail.jsx";
 import NotFoundPage from "./components/NotFoundPage.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
+import ProfilePage from "./pages/ProfilePage.jsx";
 import toast , { Toaster } from 'react-hot-toast';
 
 function App() {
@@ -75,6 +76,7 @@ function App() {
         
         {/* Authenticated Routes: Redirect to /login if there is no active session */}
         <Route path="/" element={user ? <HomePage user={user} setUser={setUser} /> : <Navigate to="/login" />} />
+        <Route path="/profile" element={user ? <ProfilePage user={user} setUser={setUser} /> : <Navigate to="/login" />} />
         <Route path="/create" element={user ? <CreatePage /> : <Navigate to="/login" />} />
         <Route path="/notes/:id" element={user ? <NoteDetail /> : <Navigate to="/login" />} />
 
