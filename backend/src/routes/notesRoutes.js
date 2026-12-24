@@ -1,5 +1,6 @@
 import express from 'express';
-import { getAllNotes ,getNoteById, createNote, updateNote, deleteNote} from '../controllers/notes.controller.js';
+import { getAllNotes, searchNotes, reindexUserNotes, getNoteById, createNote, updateNote, deleteNote} from '../controllers/notes.controller.js';
+import { uploadMultipleImages } from '../middleware/upload.js';
 
 const router = express.Router();
 
@@ -14,9 +15,11 @@ router.use((req, res, next) => {
 });
 
 router.get('/', getAllNotes); 
+router.get('/search', searchNotes);
+router.post('/reindex', reindexUserNotes);
 router.get('/:id', getNoteById)
-router.post('/', createNote);
-router.put('/:id', updateNote);
+router.post('/', uploadMultipleImages('images', 5), createNote);
+router.put('/:id', uploadMultipleImages('images', 5), updateNote);
 router.delete('/:id', deleteNote);
 
 export default router;

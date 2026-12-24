@@ -3,21 +3,21 @@ import { Link } from "react-router";
 
 const NotFoundPage = () => {
   return (
-    <div className="relative flex flex-col items-center justify-center min-h-screen px-4 overflow-hidden select-none bg-transparent-950 text-slate-100">
+    <div className="relative flex flex-col items-center justify-center min-h-[100dvh] px-4 overflow-hidden select-none bg-slate-950 text-slate-100">
   {/* 🌌 Background Image Layer */}
   <img 
     src="/not_found_page.avif" 
     alt="Page Not Found Background" 
-    className="absolute inset-0 object-cover w-full h-full opacity-100 pointer-events-none "
+    className="absolute inset-0 object-cover w-full h-full opacity-100 pointer-events-none"
   />
 
   {/* 🎛 Dark Backdrop Overlay to ensure text stays highly readable */}
-  <div className="absolute inset-0 pointer-events-none bg from-transparent/40 via-transparent/80 to-transparent" />
+  <div className="absolute inset-0 pointer-events-none bg-gradient-to-b from-black/40 via-black/60 to-black/70" />
 
   {/* 📝 Content Layer (Positioned safely above the background grid) */}
-  <div className="relative z-10 flex flex-col items-center max-w-md text-center backdrop-blur-[2px] p-6 rounded-2xl border border-slate-50/5 shadow-2xl">
+  <div className="relative z-10 flex flex-col items-center w-full max-w-md p-6 text-center border shadow-2xl sm:p-8 backdrop-blur-sm bg-black/30 rounded-2xl border-slate-50/10">
     
-    <h1 className="mb-3 text-4xl font-extrabold tracking-tight text-white-200 sm:text-5xl drop-shadow-md">
+    <h1 className="mb-3 text-3xl font-extrabold tracking-tight text-white sm:text-5xl drop-shadow-md">
       404 - Not Found
     </h1>
     

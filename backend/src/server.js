@@ -3,6 +3,11 @@ import express from 'express';
 import cors from 'cors';
 import notesRoutes from './routes/notesRoutes.js';
 import connectDB from './config/db.js';
+import {
+  ensureNotesIndex,
+  isElasticsearchConfigured,
+  reindexAllNotes,
+} from './config/elasticsearch.js';
 import rateLimiter from './middleware/rateLimiter.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -75,6 +80,13 @@ connectDB().then(() => {
   app.listen(PORT, () => {
     console.log(`Server is running on port ${PORT}`);
   });
+
+  if (isElasticsearchConfigured()) {
+    ensureNotesIndex()
+      .then((ready) => (ready ? reindexAllNotes() : 0))
+      .then((count) => console.log(`Elasticsearch index ready (${count} note(s) synced).`))
+      .catch((err) => console.warn('Elasticsearch startup sync skipped:', err.message));
+  }
 }).catch((err) => {
   console.error('Failed to start server due to DB connection error:', err);
 });

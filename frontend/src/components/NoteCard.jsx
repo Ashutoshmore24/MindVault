@@ -1,5 +1,5 @@
 import React from "react";
-import { PenSquareIcon, Trash2Icon } from "lucide-react";
+import { ImageIcon, PenSquareIcon, Trash2Icon } from "lucide-react";
 import toast from "react-hot-toast";
 import { formatDate } from "../lib/utils";
 import { Link } from "react-router-dom";
@@ -31,15 +31,31 @@ const NoteCard = ({ note, setNotes }) => {
         before:w-[4px] before:bg-[#ffea00] before:scale-y-70 hover:before:scale-y-100 
         before:transition-transform before:duration-300 before:origin-top"
     >
-      <div className="w-full h-full p-6 card-body">
+      {note.attachments?.length > 0 && (
+        <div className="relative w-full overflow-hidden h-36 bg-base-200">
+          <img
+            src={note.attachments[0].url}
+            alt={note.title}
+            className="object-cover w-full h-full transition-transform duration-300 group-hover:scale-105"
+          />
+          {note.attachments.length > 1 && (
+            <span className="absolute gap-1 badge badge-sm bg-black/70 text-white border-none bottom-2 right-2">
+              <ImageIcon className="w-3 h-3" />
+              {note.attachments.length}
+            </span>
+          )}
+        </div>
+      )}
+
+      <div className="w-full h-full min-w-0 p-4 sm:p-6 card-body">
         {/* Title */}
-        <h3 className="text-lg font-semibold tracking-tight card-title text-base-content 
+        <h3 className="text-base font-semibold tracking-tight break-words sm:text-lg card-title text-base-content 
           group-hover:text-[#ffb300] transition-colors duration-200">
           {note.title}
         </h3>
         
         {/* Content */}
-        <p className="mt-2 text-sm leading-relaxed text-base-content/70 line-clamp-3">
+        <p className="mt-2 text-sm leading-relaxed break-words text-base-content/70 line-clamp-3">
           {note.content}
         </p>
         

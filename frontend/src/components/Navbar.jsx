@@ -34,19 +34,19 @@ export default function Navbar({ user, setUser }) {
   };
 
   return (
-    <header className="sticky top-0 z-50 px-4 shadow-md navbar bg-base-100/90 backdrop-blur-md">
+    <header className="sticky top-0 z-50 px-2 shadow-md sm:px-4 navbar bg-base-100/90 backdrop-blur-md">
     {/* Brand Logo */}
     <div className="navbar-start">
-      <Link to="/" className="text-xl font-bold tracking-wide normal-case btn btn-ghost text-primary">
+      <Link to="/" className="px-2 text-lg font-bold tracking-wide normal-case sm:px-4 sm:text-xl btn btn-ghost text-primary">
         MindVault
       </Link>
     </div>
 
       {/* Action Buttons */}
-      <div className="gap-2 sm:gap-4 navbar-end">
+      <div className="gap-1.5 sm:gap-3 navbar-end">
         {user && (
-          <Link to={'/create'} className="gap-2 btn btn-warning btn-sm md:btn-md">
-            <PlusCircle size={20} />
+          <Link to={'/create'} aria-label="New note" className="gap-1.5 sm:gap-2 btn btn-warning btn-sm md:btn-md">
+            <PlusCircle size={18} />
             <span className="hidden sm:inline">New Note</span>
           </Link>
         )}
@@ -66,22 +66,34 @@ export default function Navbar({ user, setUser }) {
         </button>
               
         {/* Dynamic Auth Section Layout */}
-        {user ? (
-          <div className="flex items-center gap-4">
+        {user ? ( 
+          <div className="flex items-center gap-2 sm:gap-3">
             {/* User Google Avatar Image Display */}
-            <div className="avatar tooltip tooltip-bottom" data-tip={user.name}>
+            <Link
+              to="/profile"
+              aria-label="View profile"
+              className="transition-transform avatar tooltip tooltip-left sm:tooltip-bottom hover:scale-105"
+              data-tip={`${user.name} • Profile`}
+            >
               <div className="w-8 h-8 rounded-full ring ring-primary ring-offset-base-100 ring-offset-2 md:w-10 md:h-10">
-                <img 
-                  src={user.avatar || "https://unsplash.com"} 
-                  alt={user.name} 
-                  referrerPolicy="no-referrer" 
-                />
+                {(Array.isArray(user.avatar) ? user.avatar[0] : user.avatar) ? (
+                  <img 
+                    src={Array.isArray(user.avatar) ? user.avatar[0] : user.avatar} 
+                    alt={user.name} 
+                    referrerPolicy="no-referrer" 
+                  />
+                ) : (
+                  <div className="flex items-center justify-center w-full h-full text-xs font-bold bg-primary/20 text-primary">
+                    {user.name?.[0]?.toUpperCase() || "U"}
+                  </div>
+                )}
               </div>
-            </div>
+            </Link>
 
             {/* Logout Trigger Button */}
             <button 
               onClick={handleLogout}
+              aria-label="Logout"
               className="gap-1 btn btn-primary btn-sm md:btn-md"
             >
               <LogOut size={16} />

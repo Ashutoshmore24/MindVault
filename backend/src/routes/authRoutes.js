@@ -1,6 +1,8 @@
 import express from "express";
 import passport from "passport";
-import { googleAuthCallback , getProfile , googleAuthLogout} from '../controllers/auth.controller.js';
+import { googleAuthCallback , getProfile , updateAvatar , googleAuthLogout} from '../controllers/auth.controller.js';
+import { ensureAuthenticated } from '../middleware/auth.js';
+import { uploadSingleImage } from '../middleware/upload.js';
 
 const router = express.Router();
 
@@ -21,6 +23,7 @@ router.get(
 );
 
 router.get('/profile', getProfile);
+router.put('/avatar', ensureAuthenticated, uploadSingleImage('avatar'), updateAvatar);
 
 router.get("/logout", googleAuthLogout);
 
