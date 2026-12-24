@@ -3,7 +3,7 @@
 MindVault is a secure full-stack Notes Taaking Application built to streamline digital thought organization featuring user authentication via Google OAuth 2.0. This project is made to enhance my learning in web dev.
 
 ## 🚀 Live Demo
-* **Production Application Link:** [https://mindvault-0kwn.onrender.com](https://mindvault-0kwn.onrender.com)
+* **Production Application Link:** https://preview-2dtv--mindvault.amplify.app/
 
 ---
 
