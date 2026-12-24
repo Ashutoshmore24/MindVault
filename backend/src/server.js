@@ -20,7 +20,7 @@ dotenv.config();
 const app = express();
 
 // Trust Render's reverse proxy
-app.set('trust proxy', 1); 
+app.set('trust proxy', 1);
 
 const PORT = process.env.PORT || 5000;
 
@@ -47,14 +47,14 @@ app.use(session({
   cookie: {
     secure: process.env.NODE_ENV === 'production', // Use secure cookies in production
     httpOnly: true, // Prevents XSS scripts from reading the cookie
-    sameSite:  process.env.NODE_ENV === 'production' ? 'none' : 'lax' // Adjust sameSite for production
+    sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax' // Adjust sameSite for production
   }
 }));
 
 app.use(passport.initialize());
 app.use(passport.session());
 
-app.use(express.json());  
+app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(rateLimiter);
 
@@ -69,7 +69,7 @@ if (process.env.NODE_ENV === 'production') {
   });
 
 }
-    
+
 
 connectDB().then(() => {
   app.listen(PORT, () => {
