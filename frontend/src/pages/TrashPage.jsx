@@ -11,7 +11,7 @@ import {
 import Navbar from "../components/Navbar";
 import RateLimitedUI from "../components/RateLimitedUI";
 import api from "../lib/axios";
-import { formatDate } from "../lib/utils";
+import { formatDate, stripMarkdown } from "../lib/utils";
 
 export default function TrashPage({ user, setUser }) {
   const [trashedNotes, setTrashedNotes] = useState([]);
@@ -99,15 +99,15 @@ export default function TrashPage({ user, setUser }) {
 
       <main className="flex-grow w-full pb-12 overflow-y-auto no-scrollbar">
         <div className="w-full max-w-5xl px-3 py-5 mx-auto space-y-6 sm:px-6 sm:py-8">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2 sm:gap-3">
-              <Link to="/" className="gap-1.5 btn btn-ghost btn-sm sm:btn-md">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-2 sm:items-center sm:gap-3">
+              <Link to="/" className="gap-1.5 btn btn-ghost btn-sm sm:btn-md -ml-2 sm:ml-0 flex-shrink-0">
                 <ArrowLeftIcon className="w-4 h-4" />
                 Back
               </Link>
-              <div>
-                <h1 className="flex items-center gap-2 text-xl font-bold sm:text-2xl text-base-content">
-                  <Trash2Icon className="w-5 h-5 text-error" />
+              <div className="min-w-0">
+                <h1 className="flex items-center gap-2 text-lg font-bold sm:text-2xl text-base-content">
+                  <Trash2Icon className="flex-shrink-0 w-5 h-5 text-error" />
                   Recycle Bin
                 </h1>
                 <p className="text-xs sm:text-sm text-base-content/60">
@@ -121,7 +121,7 @@ export default function TrashPage({ user, setUser }) {
                 type="button"
                 onClick={handleEmptyTrash}
                 disabled={emptying}
-                className="gap-2 btn btn-error btn-outline btn-sm sm:btn-md"
+                className="w-full gap-2 sm:w-auto btn btn-error btn-outline btn-sm sm:btn-md"
               >
                 {emptying ? (
                   <LoaderIcon className="w-4 h-4 animate-spin" />
@@ -138,21 +138,21 @@ export default function TrashPage({ user, setUser }) {
               <LoaderIcon className="w-10 h-10 animate-spin text-primary" />
             </div>
           ) : trashedNotes.length === 0 ? (
-            <div className="px-4 py-16 text-center border border-dashed rounded-xl border-base-content/20 bg-base-100/50 text-base-content/60">
-              <Trash2Icon className="w-10 h-10 mx-auto mb-3 opacity-40" />
+            <div className="px-4 py-16 text-center border border-dashed rounded-2xl border-base-content/20 bg-base-100/50 text-base-content/60 mv-scale-in">
+              <Trash2Icon className="w-10 h-10 mx-auto mb-3 opacity-40 mv-float" />
               <p className="text-lg font-medium">Recycle Bin is empty</p>
               <p className="mt-1 text-sm">
                 Deleted notes will appear here so you can restore them anytime.
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 sm:gap-6">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 sm:gap-6 mv-stagger">
               {trashedNotes.map((note) => {
                 const isBusy = busyId === note._id;
                 return (
                   <div
                     key={note._id}
-                    className="border shadow-sm rounded-2xl card bg-base-100/80 backdrop-blur-md border-base-content/10"
+                    className="border shadow-sm rounded-2xl card bg-base-100/80 backdrop-blur-md border-base-content/10 mv-card-hover"
                   >
                     <div className="min-w-0 p-4 space-y-3 sm:p-5 card-body">
                       <div className="space-y-1">
@@ -160,7 +160,7 @@ export default function TrashPage({ user, setUser }) {
                           {note.title}
                         </h2>
                         <p className="text-sm break-words text-base-content/65 line-clamp-3">
-                          {note.content}
+                          {stripMarkdown(note.content)}
                         </p>
                       </div>
 
@@ -179,12 +179,12 @@ export default function TrashPage({ user, setUser }) {
                         )}
                       </div>
 
-                      <div className="flex items-center justify-end gap-2 pt-3 border-t border-base-300">
+                      <div className="flex items-center gap-2 pt-3 border-t sm:justify-end border-base-content/10">
                         <button
                           type="button"
                           onClick={() => handleRestore(note._id)}
                           disabled={isBusy}
-                          className="gap-1 btn btn-success btn-outline btn-xs sm:btn-sm"
+                          className="flex-1 gap-1 sm:flex-none btn btn-success btn-outline btn-sm"
                         >
                           <RotateCcwIcon className="w-3.5 h-3.5" />
                           Restore
@@ -193,7 +193,7 @@ export default function TrashPage({ user, setUser }) {
                           type="button"
                           onClick={() => handlePermanentDelete(note._id)}
                           disabled={isBusy}
-                          className="gap-1 btn btn-error btn-ghost btn-xs sm:btn-sm"
+                          className="flex-1 gap-1 sm:flex-none btn btn-error btn-ghost btn-sm"
                         >
                           <Trash2Icon className="w-3.5 h-3.5" />
                           Delete

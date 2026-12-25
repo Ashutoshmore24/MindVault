@@ -56,7 +56,7 @@ export default function Navbar({ user }) {
             <Link
               to="/create"
               aria-label="New note"
-              className="flex items-center gap-1.5 h-9 px-3 sm:px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-slate-950 font-semibold text-sm shadow-sm shadow-emerald-500/20 transition-all"
+              className="flex items-center gap-1.5 h-9 px-3 sm:px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm shadow-sm shadow-emerald-500/20 mv-btn-press"
             >
               <PlusIcon className="w-4 h-4 stroke-[2.5]" />
               <span className="hidden sm:inline">New Note</span>
@@ -69,12 +69,12 @@ export default function Navbar({ user }) {
             onClick={handleToggleTheme}
             aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
             title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-            className="flex items-center justify-center transition-colors border h-9 w-9 rounded-xl border-base-content/10 bg-base-200/60 hover:bg-base-200 text-base-content/80 hover:text-base-content"
+            className="flex items-center justify-center border h-9 w-9 rounded-xl border-base-content/10 bg-base-200/60 hover:bg-base-200 text-base-content/80 hover:text-base-content mv-btn-press"
           >
             {theme === "dark" ? (
-              <SunIcon className="w-4 h-4 text-amber-400" />
+              <SunIcon key="sun" className="w-4 h-4 text-amber-400 mv-icon-pop" />
             ) : (
-              <MoonIcon className="w-4 h-4 text-slate-700" />
+              <MoonIcon key="moon" className="w-4 h-4 text-slate-700 mv-icon-pop" />
             )}
           </button>
 

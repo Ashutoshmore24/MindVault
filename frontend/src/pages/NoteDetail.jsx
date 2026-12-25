@@ -11,9 +11,12 @@ import {
   SaveIcon,
   SparklesIcon,
   Trash2Icon,
+  Undo2Icon,
+  WandSparklesIcon,
   XIcon,
 } from "lucide-react";
 import NotFoundPage from "../components/NotFoundPage.jsx";
+import RichMarkdownEditor from "../components/RichMarkdownEditor.jsx";
 import { formatDate } from "../lib/utils.js";
 
 const MAX_IMAGES = 5;
@@ -30,6 +33,9 @@ export default function NoteDetail() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [summarizing, setSummarizing] = useState(false);
+  const [fixingGrammar, setFixingGrammar] = useState(false);
+  const [suggestingTitle, setSuggestingTitle] = useState(false);
+  const [previousDraft, setPreviousDraft] = useState(null);
   const [togglingPin, setTogglingPin] = useState(false);
   const [newImages, setNewImages] = useState([]);
   const [removePublicIds, setRemovePublicIds] = useState([]);
@@ -163,6 +169,71 @@ export default function NoteDetail() {
       setSummarizing(false);
     }
   };
+
+  const handleFixGrammar = async () => {
+    if (!note || isTrashed) return;
+    const currentTitle = note.title || "";
+    const currentContent = note.content || "";
+    if (!currentTitle.trim() && !currentContent.trim()) {
+      toast.error("Write a title or description first.");
+      return;
+    }
+
+    const original = { title: currentTitle, content: currentContent };
+    setFixingGrammar(true);
+    try {
+      const res = await api.post("/api/notes/fix-grammar", original);
+      const nextTitle = typeof res.data?.title === "string" ? res.data.title : currentTitle;
+      const nextContent = typeof res.data?.content === "string" ? res.data.content : currentContent;
+
+      if (nextTitle.trim() === currentTitle.trim() && nextContent.trim() === currentContent.trim()) {
+        toast.success("Looks great! No grammar changes needed.");
+      } else {
+        setPreviousDraft(original);
+        setNote((prev) => ({ ...prev, title: nextTitle, content: nextContent }));
+        toast.success("Grammar fixed for title & description! Click Undo to revert.");
+      }
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Failed to fix grammar.");
+    } finally {
+      setFixingGrammar(false);
+    }
+  };
+
+  const handleUndoGrammar = () => {
+    if (!previousDraft) return;
+    setNote((prev) => ({
+      ...prev,
+      title: previousDraft.title,
+      content: previousDraft.content,
+    }));
+    setPreviousDraft(null);
+    toast.success("Reverted title & description.");
+  };
+
+  const handleSuggestTitle = async () => {
+    if (!note || isTrashed) return;
+    const currentContent = note.content || "";
+    if (!currentContent.trim()) {
+      toast.error("Write a description first to suggest a title.");
+      return;
+    }
+
+    setSuggestingTitle(true);
+    try {
+      const res = await api.post("/api/notes/suggest-title", { content: currentContent });
+      if (res.data?.title) {
+        setNote((prev) => ({ ...prev, title: res.data.title }));
+        toast.success("Title suggested!");
+      }
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Failed to suggest a title.");
+    } finally {
+      setSuggestingTitle(false);
+    }
+  };
+
+  const aiEditingBusy = fixingGrammar || suggestingTitle;
 
   const handleDelete = async () => {
     try {
@@ -319,6 +390,7 @@ export default function NoteDetail() {
                 <button
                   type="button"
                   onClick={handlePermanentDelete}
+                  aria-label="Delete forever"
                   className="gap-1.5 btn btn-error btn-sm btn-outline"
                 >
                   <Trash2Icon className="w-4 h-4" />
@@ -331,9 +403,9 @@ export default function NoteDetail() {
       </header>
 
       {/* Main Content Area */}
-      <main className="max-w-4xl px-3 py-5 mx-auto space-y-5 sm:px-6 sm:py-10">
+      <main className="max-w-4xl px-2.5 py-4 mx-auto space-y-4 sm:px-6 sm:py-10 sm:space-y-5">
         {isTrashed && (
-          <div role="alert" className="alert alert-warning">
+          <div role="alert" className="alert alert-warning mv-slide-down">
             <span className="text-sm">
               This note is in the Recycle Bin. Restore it to make edits.
             </span>
@@ -342,7 +414,7 @@ export default function NoteDetail() {
 
         {/* AI Summary Card */}
         {!isTrashed && (
-          <section className="p-4 border shadow-sm sm:p-5 bg-base-100/85 backdrop-blur-md rounded-2xl border-emerald-500/25">
+          <section className="p-4 border shadow-sm sm:p-5 bg-base-100/85 backdrop-blur-md rounded-2xl border-emerald-500/25 mv-scale-in">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <SparklesIcon className="w-4 h-4 text-emerald-500" />
@@ -377,7 +449,7 @@ export default function NoteDetail() {
             </div>
 
             {summarizing && (
-              <div className="mt-3 space-y-2" role="status" aria-live="polite">
+              <div className="mt-3 space-y-2 mv-slide-down" role="status" aria-live="polite">
                 <div className="relative w-full h-1.5 overflow-hidden rounded-full bg-emerald-500/15">
                   <div className="absolute inset-0 w-full h-full rounded-full bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-500 ai-progress-bar" />
                 </div>
@@ -388,7 +460,7 @@ export default function NoteDetail() {
             )}
 
             {!summarizing && note.summary ? (
-              <p className="mt-3 text-sm leading-relaxed whitespace-pre-line text-base-content/85">
+              <p className="mt-3 text-sm leading-relaxed whitespace-pre-line text-base-content/85 mv-fade-in">
                 {note.summary}
               </p>
             ) : !summarizing ? (
@@ -399,28 +471,94 @@ export default function NoteDetail() {
           </section>
         )}
 
-        <div className="p-4 space-y-5 border shadow-sm sm:p-8 sm:space-y-6 bg-base-100/85 backdrop-blur-md rounded-2xl border-base-content/10 md:p-12">
+        <div className="p-3.5 space-y-4 border shadow-sm sm:p-8 sm:space-y-6 bg-base-100/85 backdrop-blur-md rounded-2xl border-base-content/10 md:p-12">
+          {/* Common AI Tools for Title & Description */}
+          {!isTrashed && (
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-start gap-2 sm:justify-end sm:gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleSuggestTitle}
+                  disabled={aiEditingBusy || !(note.content || "").trim()}
+                  title={
+                    !(note.content || "").trim()
+                      ? "Write a description first to suggest a title"
+                      : "Suggest a title based on your description"
+                  }
+                  className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium transition-colors border rounded-xl border-base-content/15 bg-base-200/60 hover:border-emerald-500/40 hover:text-emerald-500 disabled:opacity-45 disabled:cursor-not-allowed"
+                >
+                  {suggestingTitle ? (
+                    <Loader2Icon className="w-3.5 h-3.5 animate-spin text-emerald-500" />
+                  ) : (
+                    <SparklesIcon className="w-3.5 h-3.5 text-emerald-500" />
+                  )}
+                  <span>{suggestingTitle ? "Suggesting..." : "Suggest Title"}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleFixGrammar}
+                  disabled={
+                    aiEditingBusy || (!(note.title || "").trim() && !(note.content || "").trim())
+                  }
+                  title="Fix spelling & grammar in both title and description"
+                  className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold transition-colors border rounded-xl border-emerald-500/35 bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20 disabled:opacity-50"
+                >
+                  {fixingGrammar ? (
+                    <Loader2Icon className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <WandSparklesIcon className="w-3.5 h-3.5" />
+                  )}
+                  <span>{fixingGrammar ? "Fixing..." : "Fix Grammar"}</span>
+                </button>
+
+                {previousDraft && !fixingGrammar && (
+                  <button
+                    type="button"
+                    onClick={handleUndoGrammar}
+                    className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-medium transition-colors rounded-xl text-base-content/70 hover:bg-base-200 hover:text-base-content"
+                  >
+                    <Undo2Icon className="w-3.5 h-3.5" />
+                    Undo
+                  </button>
+                )}
+              </div>
+
+              {aiEditingBusy && (
+                <div className="space-y-1.5 mv-slide-down" role="status" aria-live="polite">
+                  <div className="relative w-full h-1 overflow-hidden rounded-full bg-emerald-500/15">
+                    <div className="absolute inset-0 w-full h-full rounded-full bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-500 ai-progress-bar" />
+                  </div>
+                  <p className="text-xs text-base-content/60">
+                    {fixingGrammar
+                      ? "Fixing grammar in title and description..."
+                      : "Generating a title from your description..."}
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Title Input */}
           <div className="space-y-1">
             <input
               type="text"
               placeholder={note?.title || "Title"}
               readOnly={isTrashed}
-              className="w-full p-0 text-2xl font-bold tracking-tight bg-transparent border-none outline-none resize-none md:text-3xl text-base-content focus:ring-0 placeholder:text-base-content/30 focus:outline-none"
+              className="w-full p-0 text-xl font-bold tracking-tight bg-transparent border-none outline-none resize-none sm:text-2xl md:text-3xl text-base-content focus:ring-0 placeholder:text-base-content/30 focus:outline-none"
               value={note.title || ""}
               onChange={(e) => setNote({ ...note, title: e.target.value })}
             />
             <div className="h-[3px] w-full rounded-full bg-gradient-to-r from-emerald-500/50 via-teal-500/20 to-transparent mt-2" />
           </div>
 
-          {/* Content Textarea */}
+          {/* Rich Markdown Editor + Voice-to-Note + Fix Grammar */}
           <div>
-            <textarea
-              placeholder={note?.content || "Content..."}
-              readOnly={isTrashed}
-              className="w-full min-h-[240px] sm:min-h-[320px] text-base md:text-lg leading-relaxed text-base-content/90 border-none outline-none focus:ring-0 placeholder:text-base-content/40 bg-transparent resize-none p-0 focus:outline-none"
+            <RichMarkdownEditor
               value={note.content || ""}
-              onChange={(e) => setNote({ ...note, content: e.target.value })}
+              onChange={(nextContent) => setNote({ ...note, content: nextContent })}
+              readOnly={isTrashed}
+              minHeightClass="min-h-[280px] sm:min-h-[380px]"
             />
           </div>
 
@@ -454,7 +592,7 @@ export default function NoteDetail() {
             </div>
 
             {totalAttachments > 0 && (
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3">
                 {keptAttachments.map((att) => (
                   <div
                     key={att.publicId}
