@@ -1,88 +1,125 @@
-import React from "react";
-import { ImageIcon, PenSquareIcon, Trash2Icon } from "lucide-react";
+import { ImageIcon, PinIcon, SparklesIcon, Trash2Icon } from "lucide-react";
 import toast from "react-hot-toast";
 import { formatDate } from "../lib/utils";
 import { Link } from "react-router-dom";
 import api from "../lib/axios.js";
 
-const NoteCard = ({ note, setNotes }) => {
-  const handleDelete = async (e, id) => {
+const NoteCard = ({ note, setNotes, onTogglePin }) => {
+  const handleTogglePin = async (e) => {
     e.preventDefault();
-    e.stopPropagation(); // Prevents card link from firing
+    e.stopPropagation();
 
-    if (!window.confirm("Are you sure you want to delete this note?")) return;
+    try {
+      const res = await api.patch(`/api/notes/${note._id}/pin`);
+      const updated = res.data?.note;
+      if (updated) {
+        if (onTogglePin) {
+          onTogglePin(updated);
+        } else {
+          setNotes((prev) =>
+            prev.map((item) => (item._id === updated._id ? updated : item))
+          );
+        }
+        toast.success(updated.isPinned ? "Note pinned" : "Note unpinned");
+      }
+    } catch (error) {
+      console.error("Error toggling pin", error);
+      toast.error("Failed to update pin status");
+    }
+  };
+
+  const handleMoveToTrash = async (e, id) => {
+    e.preventDefault();
+    e.stopPropagation();
 
     try {
       await api.delete(`/api/notes/${id}`);
       setNotes((prev) => prev.filter((item) => item._id !== id));
-      toast.success("Note deleted successfully");
+      toast.success("Moved to Recycle Bin");
     } catch (error) {
-      console.log("Error in handleDelete", error);
-      toast.error("Failed to delete note");
+      console.error("Error moving note to Recycle Bin", error);
+      toast.error("Failed to move note to Recycle Bin");
     }
   };
+
+  const coverUrl = note.attachments?.[0]?.url || note.coverUrl || "";
+  const attachmentCount = note.attachments?.length || note.attachmentCount || 0;
+  const hasAiSummary = Boolean(note.summary || note.hasSummary);
 
   return (
     <Link
       to={`/notes/${note._id}`}
-      className="group card bg-base-100/60 backdrop-blur-md border border-base-content/10 
-        shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-300 ease-out
-        relative overflow-hidden before:absolute before:top-0 before:left-0 before:h-full 
-        before:w-[4px] before:bg-[#ffea00] before:scale-y-70 hover:before:scale-y-100 
-        before:transition-transform before:duration-300 before:origin-top"
+      className={`group flex flex-col overflow-hidden rounded-2xl bg-base-100/80 backdrop-blur-md border shadow-sm hover:shadow-xl hover:-translate-y-0.5 transition-all duration-200 ${
+        note.isPinned
+          ? "border-amber-500/40 ring-1 ring-amber-500/15"
+          : "border-base-content/10 hover:border-emerald-500/35"
+      }`}
     >
-      {note.attachments?.length > 0 && (
+      {coverUrl && (
         <div className="relative w-full overflow-hidden h-36 bg-base-200">
           <img
-            src={note.attachments[0].url}
+            src={coverUrl}
             alt={note.title}
+            loading="lazy"
             className="object-cover w-full h-full transition-transform duration-300 group-hover:scale-105"
           />
-          {note.attachments.length > 1 && (
-            <span className="absolute gap-1 badge badge-sm bg-black/70 text-white border-none bottom-2 right-2">
+          {attachmentCount > 1 && (
+            <span className="absolute inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium text-white rounded-full bg-black/70 backdrop-blur-sm bottom-2 right-2">
               <ImageIcon className="w-3 h-3" />
-              {note.attachments.length}
+              {attachmentCount}
             </span>
           )}
         </div>
       )}
 
-      <div className="w-full h-full min-w-0 p-4 sm:p-6 card-body">
-        {/* Title */}
-        <h3 className="text-base font-semibold tracking-tight break-words sm:text-lg card-title text-base-content 
-          group-hover:text-[#ffb300] transition-colors duration-200">
-          {note.title}
-        </h3>
-        
+      <div className="flex flex-col flex-1 min-w-0 p-4 sm:p-5">
+        {/* Title + Pin */}
+        <div className="flex items-start justify-between gap-2">
+          <h3 className="text-base font-semibold leading-snug tracking-tight transition-colors break-words sm:text-[17px] text-base-content group-hover:text-emerald-500">
+            {note.title}
+          </h3>
+          <button
+            type="button"
+            onClick={handleTogglePin}
+            aria-label={note.isPinned ? "Unpin note" : "Pin note"}
+            title={note.isPinned ? "Unpin note" : "Pin note"}
+            className={`flex-shrink-0 flex items-center justify-center w-7 h-7 rounded-lg transition-colors ${
+              note.isPinned
+                ? "text-amber-500 bg-amber-500/10"
+                : "text-base-content/40 hover:text-amber-500 hover:bg-amber-500/10"
+            }`}
+          >
+            <PinIcon className={`w-3.5 h-3.5 ${note.isPinned ? "fill-current" : ""}`} />
+          </button>
+        </div>
+
         {/* Content */}
-        <p className="mt-2 text-sm leading-relaxed break-words text-base-content/70 line-clamp-3">
+        <p className="mt-2 text-sm leading-relaxed break-words text-base-content/65 line-clamp-3">
           {note.content}
         </p>
-        
-        {/* Footer Actions */}
-        <div className="items-center justify-between pt-4 mt-4 border-t border-base-content/5 card-actions">
-          <span className="text-xs font-medium tracking-wide uppercase text-base-content/40">
+
+        {hasAiSummary && (
+          <div className="inline-flex items-center gap-1.5 w-fit px-2 py-0.5 mt-3 text-[11px] font-medium rounded-full bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
+            <SparklesIcon className="flex-shrink-0 w-3 h-3" />
+            <span>AI summary</span>
+          </div>
+        )}
+
+        {/* Footer */}
+        <div className="flex items-center justify-between pt-3 mt-auto border-t border-base-content/10">
+          <span className="text-[11px] font-medium tracking-wide uppercase text-base-content/45">
             {formatDate(new Date(note.createdAt))}
           </span>
-          
-          <div className="flex items-center gap-1">
-            {/* Edit Button Wrapper - FIXED: Changed Link to span to prevent nested link bugs */}
-            <span
-              className="transition-all rounded-md btn btn-ghost btn-xs text-base-content/60 hover:text-info hover:bg-info/10"
-              title="Edit Note"
-            >
-              <PenSquareIcon className="size-4" />
-            </span>
-            
-            {/* Delete Button */}
-            <button
-              className="transition-all rounded-md btn btn-ghost btn-xs text-base-content/60 hover:text-error hover:bg-error/10"
-              onClick={(e) => handleDelete(e, note._id)}
-              title="Delete Note"
-            >
-              <Trash2Icon className="size-4" />
-            </button>
-          </div>
+
+          <button
+            type="button"
+            className="flex items-center justify-center transition-colors rounded-lg w-7 h-7 text-base-content/45 hover:text-error hover:bg-error/10"
+            onClick={(e) => handleMoveToTrash(e, note._id)}
+            title="Move to Recycle Bin"
+            aria-label="Move to Recycle Bin"
+          >
+            <Trash2Icon className="w-3.5 h-3.5" />
+          </button>
         </div>
       </div>
     </Link>

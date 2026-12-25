@@ -8,6 +8,7 @@ import {
   isElasticsearchConfigured,
   reindexAllNotes,
 } from './config/elasticsearch.js';
+import { purgeExpiredDeletionAccounts } from './utils/accountCleanup.js';
 import rateLimiter from './middleware/rateLimiter.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -76,15 +77,37 @@ if (process.env.NODE_ENV === 'production') {
 }
 
 
+const PURGE_INTERVAL_MS = 6 * 60 * 60 * 1000; // Every 6 hours
+
 connectDB().then(() => {
   app.listen(PORT, () => {
     console.log(`Server is running on port ${PORT}`);
   });
 
+  // Clean up accounts past their 5-day deletion grace period
+  purgeExpiredDeletionAccounts()
+    .then((count) => {
+      if (count > 0) console.log(`Purged ${count} expired account(s) past 5-day grace period.`);
+    })
+    .catch((err) => console.warn('Expired account cleanup skipped:', err.message));
+
+  const purgeTimer = setInterval(() => {
+    purgeExpiredDeletionAccounts().catch((err) =>
+      console.warn('Scheduled account cleanup failed:', err.message)
+    );
+  }, PURGE_INTERVAL_MS);
+  purgeTimer.unref?.();
+
   if (isElasticsearchConfigured()) {
     ensureNotesIndex()
-      .then((ready) => (ready ? reindexAllNotes() : 0))
-      .then((count) => console.log(`Elasticsearch index ready (${count} note(s) synced).`))
+      .then((ready) => (ready ? reindexAllNotes({ force: false }) : 0))
+      .then((count) =>
+        console.log(
+          count > 0
+            ? `Elasticsearch index ready (${count} note(s) synced).`
+            : 'Elasticsearch index already up to date.'
+        )
+      )
       .catch((err) => console.warn('Elasticsearch startup sync skipped:', err.message));
   }
 }).catch((err) => {

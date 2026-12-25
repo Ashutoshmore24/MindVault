@@ -3,6 +3,7 @@ import { useNavigate, Link } from 'react-router-dom';
 import { ArrowLeftIcon, ImagePlusIcon, XIcon } from 'lucide-react'
 import toast from 'react-hot-toast'; 
 import api from '../lib/axios';
+import Navbar from '../components/Navbar';
 
 const MAX_IMAGES = 5;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -13,7 +14,7 @@ const ALLOWED_IMAGE_TYPES = new Set([
   "image/gif",
 ]);
 
-export default function CreatePage() {
+export default function CreatePage({ user, setUser }) {
   const [title, setTitle] = React.useState("");
   const [content, setContent] = React.useState("");
   const [selectedImages, setSelectedImages] = React.useState([]);
@@ -121,17 +122,18 @@ export default function CreatePage() {
   };
   
     return (
-      <div className="min-h-[100dvh] bg-base-200">
-      <div className="container px-3 py-5 mx-auto sm:px-4 sm:py-8">
+      <div className="flex flex-col min-h-[100dvh]">
+      <Navbar user={user} setUser={setUser} />
+      <div className="container px-3 py-6 mx-auto sm:px-6 sm:py-8">
         <div className="max-w-2xl mx-auto">
-          <Link to={"/"} className="mb-4 sm:mb-6 btn btn-ghost btn-sm sm:btn-md">
+          <Link to={"/"} className="gap-1.5 mb-4 sm:mb-6 btn btn-ghost btn-sm sm:btn-md">
             <ArrowLeftIcon className="size-4 sm:size-5" />
             Back to Notes
           </Link>
 
-          <div className="shadow-sm card bg-base-100">
+          <div className="border shadow-sm card rounded-2xl bg-base-100/85 backdrop-blur-md border-base-content/10">
             <div className="p-5 sm:p-8 card-body">
-              <h2 className="mb-4 text-xl sm:text-2xl card-title">Create New Note</h2>
+              <h2 className="mb-4 text-xl font-bold tracking-tight sm:text-2xl card-title">Create New Note</h2>
               <form onSubmit={handleSubmit}>
                 <div className="mb-4 form-control">
                   <label className="label">

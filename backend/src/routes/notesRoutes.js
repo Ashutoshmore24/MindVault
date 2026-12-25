@@ -1,25 +1,44 @@
 import express from 'express';
-import { getAllNotes, searchNotes, reindexUserNotes, getNoteById, createNote, updateNote, deleteNote} from '../controllers/notes.controller.js';
+import {
+  getAllNotes,
+  getTrashNotes,
+  searchNotes,
+  reindexUserNotes,
+  getNoteById,
+  createNote,
+  updateNote,
+  togglePinNote,
+  summarizeNote,
+  deleteNote,
+  restoreNote,
+  permanentDeleteNote,
+  emptyTrash,
+} from '../controllers/notes.controller.js';
 import { uploadMultipleImages } from '../middleware/upload.js';
 
 const router = express.Router();
 
-// Auth Middleware: Rejects any request if the user is not logged in via Google
+// Auth Middleware: Rejects any request if the user is not logged in
 router.use((req, res, next) => {
-    if (!req.isAuthenticated()) {
-        return res.status(401).json({ message: "Access Denied: Please log in to view your MindVault." });
-    }
-
-    return next();
-    
+  if (!req.isAuthenticated()) {
+    return res.status(401).json({ message: "Access Denied: Please log in to view your MindVault." });
+  }
+  return next();
 });
 
-router.get('/', getAllNotes); 
+router.get('/', getAllNotes);
 router.get('/search', searchNotes);
+router.get('/trash', getTrashNotes);
+router.delete('/trash/empty', emptyTrash);
 router.post('/reindex', reindexUserNotes);
-router.get('/:id', getNoteById)
+
+router.get('/:id', getNoteById);
 router.post('/', uploadMultipleImages('images', 5), createNote);
 router.put('/:id', uploadMultipleImages('images', 5), updateNote);
+router.patch('/:id/pin', togglePinNote);
+router.post('/:id/restore', restoreNote);
+router.post('/:id/summarize', summarizeNote);
+router.delete('/:id/permanent', permanentDeleteNote);
 router.delete('/:id', deleteNote);
 
 export default router;

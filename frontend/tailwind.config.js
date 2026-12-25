@@ -1,5 +1,6 @@
 /** @type {import('tailwindcss').Config} */
 import daisyui from 'daisyui';
+
 export default {
   content: [
     "./index.html",
@@ -10,20 +11,6 @@ export default {
   },
   plugins: [daisyui],
   daisyui: {
-    theme: [
-      "light",
-      "dark",
-      "cupcake",
-      "bumblebee",
-      "emerald",
-      "corporate",
-      "synthwave",
-      "retro",
-      "cyberpunk",
-      "valentine",
-      "halloween",
-      "garden",
-      "forest"
-    ]
-  }
-}
+    themes: ["light", "dark"],
+  },
+};
