@@ -1,108 +1,114 @@
-import React from 'react';
-import { PlusCircle, Sun, Moon, LogOut } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
-import api from '../lib/axios';
-import toast from 'react-hot-toast';
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { MoonIcon, PlusIcon, SunIcon } from "lucide-react";
+import toast from "react-hot-toast";
+import { useTheme } from "../lib/themeContext";
 
-export default function Navbar({ user, setUser }) {
-  const navigate = useNavigate();
+const getFirstValue = (value) => (Array.isArray(value) ? value[0] : value) || "";
 
-  const currentTheme = document.documentElement.getAttribute("data-theme") || "dark";
+const getInitials = (name) => {
+  if (!name) return "U";
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join("");
+};
 
-  const toggleTheme = () => {
-    const nextTheme = currentTheme === 'dark' ? 'light' : 'dark';
-    
-    document.documentElement.setAttribute('data-theme', nextTheme);
-    localStorage.setItem("mindvault-theme", nextTheme);
-    
-    sessionStorage.setItem("theme-changed-toast", `Switched to ${nextTheme} mode workspace`);
-    
-    navigate(0); 
-  };
+export default function Navbar({ user }) {
+  const { theme, toggleTheme } = useTheme();
+  const [failedAvatarSrc, setFailedAvatarSrc] = useState(null);
 
-  // Handle killing the session cookie on backend and clearing state
-  const handleLogout = async () => {
-    try {
-      await api.get('/auth/logout');
-      setUser(null); 
-      toast.success('Logged out securely');
-      navigate('/login'); 
-    } catch (error) {
-      console.error('Logout error:', error);
-      toast.error('Failed to log out cleanly');
-    }
+  const avatar = getFirstValue(user?.avatar);
+  const displayName = user?.name || "MindVault User";
+  const showAvatar = Boolean(avatar && failedAvatarSrc !== avatar);
+
+  const handleToggleTheme = () => {
+    const nextTheme = theme === "dark" ? "light" : "dark";
+    toggleTheme();
+    toast.success(`Switched to ${nextTheme} mode`, { id: "theme-switch" });
   };
 
   return (
-    <header className="sticky top-0 z-50 px-2 shadow-md sm:px-4 navbar bg-base-100/90 backdrop-blur-md">
-    {/* Brand Logo */}
-    <div className="navbar-start">
-      <Link to="/" className="px-2 text-lg font-bold tracking-wide normal-case sm:px-4 sm:text-xl btn btn-ghost text-primary">
-        MindVault
-      </Link>
-    </div>
-
-      {/* Action Buttons */}
-      <div className="gap-1.5 sm:gap-3 navbar-end">
-        {user && (
-          <Link to={'/create'} aria-label="New note" className="gap-1.5 sm:gap-2 btn btn-warning btn-sm md:btn-md">
-            <PlusCircle size={18} />
-            <span className="hidden sm:inline">New Note</span>
-          </Link>
-        )}
-
-        {/* Theme Toggle Button */}
-        <button
-          onClick={toggleTheme}
-          className="btn btn-circle btn-ghost btn-sm md:btn-md"
-          aria-label="Toggle theme"
+    <header className="sticky top-0 z-50 border-b border-base-content/10 bg-base-100/75 backdrop-blur-xl">
+      <div className="flex items-center justify-between h-16 max-w-6xl gap-2 px-3 mx-auto sm:px-6">
+        {/* Brand */}
+        <Link
+          to="/"
+          className="flex items-center gap-2.5 flex-shrink-0 group focus:outline-none"
         >
-          {/* 4. FIXED: Renders Moon icon during Light Mode, and Sun icon during Dark Mode */}
-          {currentTheme === 'light' ? (
-            <Moon size={20} className="text-neutral" />
-          ) : (
-            <Sun size={20} className="text-warning animate-pulse" />
+          <span className="flex items-center justify-center overflow-hidden transition-transform duration-200 border shadow-sm w-9 h-9 rounded-xl border-emerald-500/30 bg-base-100 group-hover:scale-105">
+            <img
+              src="/mindvault_logo.png"
+              alt="MindVault logo"
+              className="object-cover w-full h-full"
+            />
+          </span>
+          <span className="text-lg font-extrabold tracking-tight sm:text-xl text-base-content">
+            Mind<span className="text-emerald-500">Vault</span>
+          </span>
+        </Link>
+
+        {/* Right Controls */}
+        <div className="flex items-center gap-2 sm:gap-2.5">
+          {user && (
+            <Link
+              to="/create"
+              aria-label="New note"
+              className="flex items-center gap-1.5 h-9 px-3 sm:px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-slate-950 font-semibold text-sm shadow-sm shadow-emerald-500/20 transition-all"
+            >
+              <PlusIcon className="w-4 h-4 stroke-[2.5]" />
+              <span className="hidden sm:inline">New Note</span>
+            </Link>
           )}
-        </button>
-              
-        {/* Dynamic Auth Section Layout */}
-        {user ? ( 
-          <div className="flex items-center gap-2 sm:gap-3">
-            {/* User Google Avatar Image Display */}
+
+          {/* Instant Theme Toggle */}
+          <button
+            type="button"
+            onClick={handleToggleTheme}
+            aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            className="flex items-center justify-center transition-colors border h-9 w-9 rounded-xl border-base-content/10 bg-base-200/60 hover:bg-base-200 text-base-content/80 hover:text-base-content"
+          >
+            {theme === "dark" ? (
+              <SunIcon className="w-4 h-4 text-amber-400" />
+            ) : (
+              <MoonIcon className="w-4 h-4 text-slate-700" />
+            )}
+          </button>
+
+          {/* Profile Icon Only (links to /profile) */}
+          {user ? (
             <Link
               to="/profile"
-              aria-label="View profile"
-              className="transition-transform avatar tooltip tooltip-left sm:tooltip-bottom hover:scale-105"
-              data-tip={`${user.name} • Profile`}
+              aria-label="Open profile"
+              title={`${displayName} — Profile`}
+              className="flex items-center justify-center overflow-hidden transition-all rounded-full w-9 h-9 ring-2 ring-emerald-500/40 hover:ring-emerald-400 hover:scale-105 bg-emerald-500/15 flex-shrink-0"
             >
-              <div className="w-8 h-8 rounded-full ring ring-primary ring-offset-base-100 ring-offset-2 md:w-10 md:h-10">
-                {(Array.isArray(user.avatar) ? user.avatar[0] : user.avatar) ? (
-                  <img 
-                    src={Array.isArray(user.avatar) ? user.avatar[0] : user.avatar} 
-                    alt={user.name} 
-                    referrerPolicy="no-referrer" 
-                  />
-                ) : (
-                  <div className="flex items-center justify-center w-full h-full text-xs font-bold bg-primary/20 text-primary">
-                    {user.name?.[0]?.toUpperCase() || "U"}
-                  </div>
-                )}
-              </div>
+              {showAvatar ? (
+                <img
+                  src={avatar}
+                  alt={displayName}
+                  referrerPolicy="no-referrer"
+                  onError={() => setFailedAvatarSrc(avatar)}
+                  className="object-cover w-full h-full"
+                />
+              ) : (
+                <span className="text-xs font-bold text-emerald-500">
+                  {getInitials(displayName)}
+                </span>
+              )}
             </Link>
-
-            {/* Logout Trigger Button */}
-            <button 
-              onClick={handleLogout}
-              aria-label="Logout"
-              className="gap-1 btn btn-primary btn-sm md:btn-md"
+          ) : (
+            <Link
+              to="/login"
+              className="flex items-center px-3.5 h-9 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm transition-colors"
             >
-              <LogOut size={16} />
-              <span className="hidden md:inline">Logout</span>
-            </button>
-          </div>
-        ) : (
-          <Link to="/login" className="btn btn-neutral btn-sm md:btn-md">Login</Link>
-        )}
+              Sign In
+            </Link>
+          )}
+        </div>
       </div>
     </header>
   );

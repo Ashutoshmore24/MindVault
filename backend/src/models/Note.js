@@ -23,11 +23,33 @@ const noteSchema = new mongoose.Schema({
             type: String,
             required: true
         }
-    }]
+    }],
+    isPinned: {
+        type: Boolean,
+        default: false
+    },
+    isDeleted: {
+        type: Boolean,
+        default: false
+    },
+    deletedAt: {
+        type: Date,
+        default: null
+    },
+    summary: {
+        type: String,
+        default: ""
+    },
+    summaryUpdatedAt: {
+        type: Date,
+        default: null
+    }
 },
     { timestamps: true }
 );
 
-const Note = mongoose.model("Note",noteSchema);
+noteSchema.index({ user: 1, isDeleted: 1, isPinned: -1, createdAt: -1 });
+
+const Note = mongoose.model("Note", noteSchema);
 
 export default Note;

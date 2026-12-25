@@ -11,8 +11,10 @@ import {
     removeNoteFromIndex,
     searchNotesInElasticsearch,
 } from '../config/elasticsearch.js';
+import { isGeminiConfigured, summarizeNoteContent } from '../config/gemini.js';
 
 const MAX_NOTE_ATTACHMENTS = 5;
+const MIN_SUMMARY_CHARS = 20;
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -55,15 +57,35 @@ const parseRemovePublicIds = (rawValue) => {
     return [];
 };
 
+const activeFilter = (userId) => ({
+    user: userId,
+    isDeleted: { $ne: true },
+});
+
 async function getAllNotes(req, res) {
     try {
-        const notes = await Note.find({user:req.user._id}).sort({createdAt:-1});  //newest one
+        const notes = await Note.find(activeFilter(req.user._id)).sort({
+            isPinned: -1,
+            createdAt: -1,
+        });
         res.status(200).json(notes);
     } catch (error) {
-        res.status(500).json({ message : "Internal Server Error in Fetching Notes" });
-        console.log("Error fetching notes:", error);
+        console.error("Error fetching notes:", error);
+        res.status(500).json({ message: "Internal Server Error in Fetching Notes" });
     }
-    
+}
+
+async function getTrashNotes(req, res) {
+    try {
+        const notes = await Note.find({
+            user: req.user._id,
+            isDeleted: true,
+        }).sort({ deletedAt: -1 });
+        res.status(200).json(notes);
+    } catch (error) {
+        console.error("Error fetching trash notes:", error);
+        res.status(500).json({ message: "Internal Server Error in Fetching Recycle Bin" });
+    }
 }
 
 async function searchNotes(req, res) {
@@ -71,7 +93,10 @@ async function searchNotes(req, res) {
 
     try {
         if (!query) {
-            const notes = await Note.find({ user: req.user._id }).sort({ createdAt: -1 });
+            const notes = await Note.find(activeFilter(req.user._id)).sort({
+                isPinned: -1,
+                createdAt: -1,
+            });
             return res.status(200).json({ notes, total: notes.length, engine: 'mongodb' });
         }
 
@@ -82,30 +107,21 @@ async function searchNotes(req, res) {
                     query,
                 });
 
-                const ids = result?.ids || [];
-                if (ids.length === 0) {
-                    return res.status(200).json({ notes: [], total: 0, engine: 'elasticsearch' });
-                }
-
-                const matchingNotes = await Note.find({
-                    _id: { $in: ids },
-                    user: req.user._id,
-                });
-                const noteMap = new Map(matchingNotes.map((note) => [note._id.toString(), note]));
-                const orderedNotes = ids.map((id) => noteMap.get(id)).filter(Boolean);
-
                 return res.status(200).json({
-                    notes: orderedNotes,
-                    total: orderedNotes.length,
+                    notes: result?.notes || [],
+                    total: result?.total ?? 0,
                     engine: 'elasticsearch',
                 });
             } catch (esError) {
                 console.warn('Elasticsearch search failed, falling back to MongoDB:', esError.message);
                 const regex = new RegExp(escapeRegex(query), 'i');
                 const notes = await Note.find({
-                    user: req.user._id,
+                    ...activeFilter(req.user._id),
                     $or: [{ title: regex }, { content: regex }],
-                }).sort({ createdAt: -1 });
+                })
+                    .select('title content isPinned summary attachments createdAt updatedAt')
+                    .sort({ isPinned: -1, createdAt: -1 })
+                    .lean();
                 return res.status(200).json({
                     notes,
                     total: notes.length,
@@ -116,9 +132,12 @@ async function searchNotes(req, res) {
 
         const regex = new RegExp(escapeRegex(query), 'i');
         const notes = await Note.find({
-            user: req.user._id,
+            ...activeFilter(req.user._id),
             $or: [{ title: regex }, { content: regex }],
-        }).sort({ createdAt: -1 });
+        })
+            .select('title content isPinned summary attachments createdAt updatedAt')
+            .sort({ isPinned: -1, createdAt: -1 })
+            .lean();
 
         return res.status(200).json({
             notes,
@@ -146,19 +165,19 @@ async function reindexUserNotes(req, res) {
         return res.status(500).json({ message: 'Failed to reindex notes.' });
     }
 }
-    
+
 async function getNoteById(req, res) {
     try {
         const existingNote = await Note.findOne({ _id: req.params.id, user: req.user._id });
-        if (!existingNote) return res.status(404).json({ message: `Note with id:${req.params.id} Not Found` });
+        if (!existingNote) {
+            return res.status(404).json({ message: `Note with id:${req.params.id} Not Found` });
+        }
 
         res.status(200).json({ existingNote });
     } catch (error) {
-        console.log("Error in Fetching this Note");
+        console.error("Error in fetching note:", error);
         res.status(500).json({ message: "Internal Server Error" });
-
     }
-    
 }
 
 async function createNote(req, res) {
@@ -192,6 +211,9 @@ async function createNote(req, res) {
             content,
             user: req.user._id,
             attachments: uploadedAttachments,
+            isPinned: false,
+            isDeleted: false,
+            deletedAt: null,
         });
 
         const savedNote = await newNote.save();
@@ -216,6 +238,11 @@ async function updateNote(req, res) {
         const existingNote = await Note.findOne({ _id: req.params.id, user: req.user._id });
         if (!existingNote) {
             return res.status(404).json({ message: "Note Not Found" });
+        }
+        if (existingNote.isDeleted) {
+            return res.status(409).json({
+                message: "This note is in the Recycle Bin. Restore it before editing.",
+            });
         }
 
         const title = req.body.title !== undefined ? req.body.title.trim() : existingNote.title;
@@ -254,12 +281,25 @@ async function updateNote(req, res) {
             uploadedAttachments = await uploadNoteImages(files);
         }
 
+        const prevCoverUrl = existingNote.attachments?.[0]?.url || '';
+        const prevAttachmentCount = existingNote.attachments?.length || 0;
+        const nextAttachments = [...keptAttachments, ...uploadedAttachments];
+        const nextCoverUrl = nextAttachments[0]?.url || '';
+
+        const shouldReindex =
+            existingNote.title !== title ||
+            existingNote.content !== content ||
+            prevCoverUrl !== nextCoverUrl ||
+            prevAttachmentCount !== nextAttachments.length;
+
         existingNote.title = title;
         existingNote.content = content;
-        existingNote.attachments = [...keptAttachments, ...uploadedAttachments];
+        existingNote.attachments = nextAttachments;
 
         const updatedNote = await existingNote.save();
-        await indexNote(updatedNote);
+        if (shouldReindex) {
+            await indexNote(updatedNote);
+        }
 
         if (idsToRemove.size > 0) {
             await Promise.all(
@@ -281,9 +321,123 @@ async function updateNote(req, res) {
     }
 }
 
+async function togglePinNote(req, res) {
+    try {
+        const note = await Note.findOne({ _id: req.params.id, ...activeFilter(req.user._id) });
+        if (!note) {
+            return res.status(404).json({ message: "Note not found" });
+        }
+
+        note.isPinned =
+            typeof req.body?.isPinned === 'boolean' ? req.body.isPinned : !note.isPinned;
+        const updatedNote = await note.save();
+        await indexNote(updatedNote);
+
+        return res.status(200).json({ note: updatedNote });
+    } catch (error) {
+        console.error("Error toggling pin:", error);
+        return res.status(500).json({ message: "Failed to update pin status." });
+    }
+}
+
+async function summarizeNote(req, res) {
+    try {
+        if (!isGeminiConfigured()) {
+            return res.status(503).json({
+                message: "Gemini is not configured yet. Set GEMINI_API_KEY in backend/.env.",
+            });
+        }
+
+        const note = await Note.findOne({ _id: req.params.id, ...activeFilter(req.user._id) });
+        if (!note) {
+            return res.status(404).json({ message: "Note not found" });
+        }
+
+        const content = (req.body?.content ?? note.content ?? '').trim();
+        const title = (req.body?.title ?? note.title ?? '').trim();
+
+        if (content.length < MIN_SUMMARY_CHARS) {
+            return res.status(400).json({
+                message: `Write at least ${MIN_SUMMARY_CHARS} characters before generating a summary.`,
+            });
+        }
+
+        const hadSummary = Boolean(note.summary);
+        const summary = await summarizeNoteContent({ title, content });
+        note.summary = summary;
+        note.summaryUpdatedAt = new Date();
+        await note.save();
+
+        // Only reindex when hasSummary flips from false -> true
+        if (!hadSummary) {
+            await indexNote(note);
+        }
+
+        return res.status(200).json({
+            summary: note.summary,
+            summaryUpdatedAt: note.summaryUpdatedAt,
+            note,
+        });
+    } catch (error) {
+        console.error("Error summarizing note:", error);
+        return res.status(error.statusCode || 500).json({
+            message: error.statusCode ? error.message : "Failed to generate summary.",
+        });
+    }
+}
+
+// Soft delete: moves note to Recycle Bin and removes from search index (keeps attachments for restore)
 async function deleteNote(req, res) {
     try {
-        const deletedNote = await Note.findOneAndDelete({ _id: req.params.id, user: req.user._id });
+        const note = await Note.findOne({ _id: req.params.id, user: req.user._id });
+        if (!note) {
+            return res.status(404).json({ message: "Note not found" });
+        }
+
+        note.isDeleted = true;
+        note.deletedAt = new Date();
+        note.isPinned = false;
+        await note.save();
+
+        await removeNoteFromIndex(note._id);
+
+        res.status(200).json({ message: "Note moved to Recycle Bin.", note });
+    } catch (error) {
+        console.error("Unable to move note to Recycle Bin:", error);
+        res.status(500).json({ message: "Internal Server Error" });
+    }
+}
+
+async function restoreNote(req, res) {
+    try {
+        const note = await Note.findOne({
+            _id: req.params.id,
+            user: req.user._id,
+            isDeleted: true,
+        });
+        if (!note) {
+            return res.status(404).json({ message: "Note not found in Recycle Bin." });
+        }
+
+        note.isDeleted = false;
+        note.deletedAt = null;
+        await note.save();
+
+        await indexNote(note);
+
+        return res.status(200).json({ message: "Note restored.", note });
+    } catch (error) {
+        console.error("Error restoring note:", error);
+        return res.status(500).json({ message: "Failed to restore note." });
+    }
+}
+
+async function permanentDeleteNote(req, res) {
+    try {
+        const deletedNote = await Note.findOneAndDelete({
+            _id: req.params.id,
+            user: req.user._id,
+        });
         if (!deletedNote) {
             return res.status(404).json({ message: "Note not found" });
         }
@@ -296,11 +450,60 @@ async function deleteNote(req, res) {
 
         await removeNoteFromIndex(deletedNote._id);
 
-        res.status(200).json({ deletedNote });
+        return res.status(200).json({ message: "Note permanently deleted.", deletedNote });
     } catch (error) {
-        console.error("Unable to perform Deletion:", error);
-        res.status(500).json({ message: "Internal Server Error" });
+        console.error("Error permanently deleting note:", error);
+        return res.status(500).json({ message: "Internal Server Error" });
     }
-    
 }
-export { getAllNotes, searchNotes, reindexUserNotes, getNoteById , createNote , updateNote ,deleteNote };
+
+async function emptyTrash(req, res) {
+    try {
+        const trashedNotes = await Note.find({
+            user: req.user._id,
+            isDeleted: true,
+        }).select('_id attachments');
+
+        if (trashedNotes.length === 0) {
+            return res.status(200).json({ message: "Recycle Bin is already empty.", deletedCount: 0 });
+        }
+
+        const publicIds = trashedNotes.flatMap((note) =>
+            (note.attachments || []).map((att) => att.publicId).filter(Boolean)
+        );
+
+        await Promise.all([
+            ...publicIds.map((publicId) => deleteCloudinaryImage(publicId)),
+            ...trashedNotes.map((note) => removeNoteFromIndex(note._id)),
+        ]);
+
+        const result = await Note.deleteMany({
+            user: req.user._id,
+            isDeleted: true,
+        });
+
+        return res.status(200).json({
+            message: `Permanently deleted ${result.deletedCount} note(s).`,
+            deletedCount: result.deletedCount,
+        });
+    } catch (error) {
+        console.error("Error emptying Recycle Bin:", error);
+        return res.status(500).json({ message: "Failed to empty Recycle Bin." });
+    }
+}
+
+export {
+    getAllNotes,
+    getTrashNotes,
+    searchNotes,
+    reindexUserNotes,
+    getNoteById,
+    createNote,
+    updateNote,
+    togglePinNote,
+    summarizeNote,
+    deleteNote,
+    restoreNote,
+    permanentDeleteNote,
+    emptyTrash,
+};

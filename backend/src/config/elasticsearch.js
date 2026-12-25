@@ -5,6 +5,29 @@ import Note from '../models/Note.js';
 dotenv.config();
 
 const DEFAULT_INDEX = 'mindvault-notes';
+const SEARCH_SOURCE_FIELDS = [
+  'title',
+  'content',
+  'isPinned',
+  'hasSummary',
+  'coverUrl',
+  'attachmentCount',
+  'createdAt',
+  'updatedAt',
+];
+
+const NOTES_MAPPING_PROPERTIES = {
+  userId: { type: 'keyword' },
+  isDeleted: { type: 'boolean' },
+  isPinned: { type: 'boolean' },
+  hasSummary: { type: 'boolean' },
+  title: { type: 'text' },
+  content: { type: 'text' },
+  coverUrl: { type: 'keyword', index: false },
+  attachmentCount: { type: 'integer', index: false },
+  createdAt: { type: 'date' },
+  updatedAt: { type: 'date' },
+};
 
 let cachedClient = null;
 let indexReady = false;
@@ -47,16 +70,24 @@ export const ensureNotesIndex = async () => {
   if (!exists) {
     await client.indices.create({
       index,
+      settings: {
+        number_of_shards: 1,
+        refresh_interval: '1s',
+      },
       mappings: {
-        properties: {
-          userId: { type: 'keyword' },
-          title: { type: 'text' },
-          content: { type: 'text' },
-          createdAt: { type: 'date' },
-          updatedAt: { type: 'date' },
-        },
+        properties: NOTES_MAPPING_PROPERTIES,
       },
     });
+  } else {
+    // Keep existing index mapping additive and up to date (zero downtime)
+    try {
+      await client.indices.putMapping({
+        index,
+        properties: NOTES_MAPPING_PROPERTIES,
+      });
+    } catch (error) {
+      console.warn('Elasticsearch mapping update skipped:', error.message);
+    }
   }
 
   indexReady = true;
@@ -65,8 +96,13 @@ export const ensureNotesIndex = async () => {
 
 const toDocument = (note) => ({
   userId: note.user ? note.user.toString() : '',
+  isDeleted: Boolean(note.isDeleted),
+  isPinned: Boolean(note.isPinned),
+  hasSummary: Boolean(note.summary),
   title: note.title || '',
   content: note.content || '',
+  coverUrl: note.attachments?.[0]?.url || '',
+  attachmentCount: note.attachments?.length || 0,
   createdAt: note.createdAt,
   updatedAt: note.updatedAt,
 });
@@ -74,6 +110,10 @@ const toDocument = (note) => ({
 export const indexNote = async (note) => {
   const client = getElasticsearchClient();
   if (!client || !note?._id || !note?.user) return;
+  if (note.isDeleted) {
+    await removeNoteFromIndex(note._id);
+    return;
+  }
 
   try {
     await ensureNotesIndex();
@@ -103,9 +143,9 @@ export const removeNoteFromIndex = async (noteId) => {
   }
 };
 
-const bulkIndexNotes = async (notes) => {
+const bulkIndexNotes = async (notes, { refresh = false } = {}) => {
   const client = getElasticsearchClient();
-  const indexableNotes = notes.filter((note) => note?._id && note?.user);
+  const indexableNotes = notes.filter((note) => note?._id && note?.user && !note.isDeleted);
   if (!client || !indexableNotes.length) return 0;
 
   await ensureNotesIndex();
@@ -115,7 +155,7 @@ const bulkIndexNotes = async (notes) => {
     toDocument(note),
   ]);
 
-  const result = await client.bulk({ refresh: true, operations });
+  const result = await client.bulk({ refresh, operations });
   if (result.errors) {
     const failedCount = result.items.filter((item) => item.index?.error).length;
     console.warn(`Elasticsearch bulk index completed with ${failedCount} error(s).`);
@@ -123,21 +163,53 @@ const bulkIndexNotes = async (notes) => {
   return indexableNotes.length;
 };
 
-export const reindexAllNotes = async () => {
+const NOTE_SELECT_FIELDS =
+  'user title content isPinned isDeleted summary attachments createdAt updatedAt';
+
+export const reindexAllNotes = async ({ force = true } = {}) => {
   if (!isElasticsearchConfigured()) return 0;
-  const notes = await Note.find({ user: { $exists: true, $ne: null } }).select(
-    'user title content createdAt updatedAt'
-  );
-  return bulkIndexNotes(notes);
+
+  await ensureNotesIndex();
+  const client = getElasticsearchClient();
+  const activeQuery = {
+    user: { $exists: true, $ne: null },
+    isDeleted: { $ne: true },
+  };
+
+  if (!force) {
+    const [mongoCount, esCountRes] = await Promise.all([
+      Note.countDocuments(activeQuery),
+      client.count({
+        index: getNotesIndexName(),
+        query: { term: { isDeleted: false } },
+      }),
+    ]);
+
+    if (esCountRes.count === mongoCount && mongoCount > 0) {
+      return 0;
+    }
+  }
+
+  const notes = await Note.find(activeQuery).select(NOTE_SELECT_FIELDS).lean();
+  return bulkIndexNotes(notes, { refresh: force });
 };
 
 export const reindexNotesForUser = async (userId) => {
   if (!isElasticsearchConfigured()) return 0;
-  const notes = await Note.find({ user: userId }).select('user title content createdAt updatedAt');
-  return bulkIndexNotes(notes);
+  const notes = await Note.find({
+    user: userId,
+    isDeleted: { $ne: true },
+  })
+    .select(NOTE_SELECT_FIELDS)
+    .lean();
+  return bulkIndexNotes(notes, { refresh: true });
 };
 
-export const searchNotesInElasticsearch = async ({ userId, query, limit = 100 }) => {
+/**
+ * Fast single-round-trip Elasticsearch search using cached bool filters
+ * and a restricted _source payload so callers skip an extra MongoDB fetch.
+ */
+export const searchNotesInElasticsearch = async ({ userId, query, limit = 50 }) => {
   const client = getElasticsearchClient();
   if (!client) return null;
 
@@ -145,10 +217,13 @@ export const searchNotesInElasticsearch = async ({ userId, query, limit = 100 })
   const response = await client.search({
     index: getNotesIndexName(),
     size: limit,
-    _source: false,
+    _source: SEARCH_SOURCE_FIELDS,
     query: {
       bool: {
-        filter: [{ term: { userId: userId.toString() } }],
+        filter: [
+          { term: { userId: userId.toString() } },
+          { term: { isDeleted: false } },
+        ],
         must: [
           {
             multi_match: {
@@ -156,6 +231,7 @@ export const searchNotesInElasticsearch = async ({ userId, query, limit = 100 })
               fields: ['title^3', 'content'],
               fuzziness: 'AUTO',
               prefix_length: 1,
+              max_expansions: 30,
             },
           },
         ],
@@ -169,8 +245,24 @@ export const searchNotesInElasticsearch = async ({ userId, query, limit = 100 })
       ? response.hits.total
       : response.hits?.total?.value ?? hits.length;
 
+  const notes = hits.map((hit) => {
+    const src = hit._source || {};
+    return {
+      _id: hit._id,
+      title: src.title || '',
+      content: src.content || '',
+      isPinned: Boolean(src.isPinned),
+      hasSummary: Boolean(src.hasSummary),
+      coverUrl: src.coverUrl || '',
+      attachmentCount: src.attachmentCount || 0,
+      createdAt: src.createdAt,
+      updatedAt: src.updatedAt,
+    };
+  });
+
   return {
     ids: hits.map((hit) => hit._id),
+    notes,
     total,
   };
 };
