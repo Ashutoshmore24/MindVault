@@ -23,14 +23,16 @@ Whether it's a quick idea, an important note, an image, or something worth remem
 ## 🚀 Features
 
 - **Smart Notes** — Create, edit, pin and organize your notes.
-- **AI Summaries** — Turn lengthy notes into quick, meaningful summaries with Gemini AI.
+- **AI Grammar Correction** — Improve writing clarity and fix grammatical mistakes.
+- **AI Title Suggestions** — Generate meaningful titles from your note descriptions.
+- **Rich Markdown Editor** — Format notes with headings, lists, code blocks, links and more.
+- **AI Summaries** — Turn lengthy notes into concise, meaningful summaries.
 - **Instant Search** — Find notes quickly with intelligent fuzzy search.
-- **Image Attachments** — Add up to 5 images to a note.
+- **Image Attachments** — Add images to your notes.
 - **Recycle Bin** — Restore deleted notes or remove them permanently.
 - **Secure Authentication** — Sign in using email, Google or GitHub.
-- **Personal Workspace** — Manage your profile, preferences and account settings.
-- **Dark & Light Mode** — Choose the experience you prefer.
-- **Privacy Controls** — Export your data or schedule account deletion with a 5-day recovery window.
+- **Dark & Light Mode** — Choose your preferred experience.
+- **Privacy Controls** — Export your data and manage account deletion.
 
 ## 🛠️ Built With
 
