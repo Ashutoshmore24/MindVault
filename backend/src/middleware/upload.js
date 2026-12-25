@@ -1,20 +1,37 @@
 import multer from 'multer';
 
-const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
-const ALLOWED_MIME_TYPES = new Set([
+const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_AUDIO_SIZE_BYTES = 15 * 1024 * 1024; // 15 MB
+
+const ALLOWED_IMAGE_MIME_TYPES = new Set([
   'image/jpeg',
   'image/png',
   'image/webp',
   'image/gif',
 ]);
 
-const upload = multer({
+const ALLOWED_AUDIO_MIME_TYPES = new Set([
+  'audio/webm',
+  'audio/mp4',
+  'audio/x-m4a',
+  'audio/m4a',
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/ogg',
+  'audio/wav',
+  'audio/x-wav',
+  'video/webm', // Some browsers emit video/webm for WebM audio recordings
+]);
+
+const getBaseMimeType = (mimeType = '') => mimeType.split(';')[0].trim().toLowerCase();
+
+const imageUpload = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: MAX_FILE_SIZE_BYTES,
+    fileSize: MAX_IMAGE_SIZE_BYTES,
   },
   fileFilter: (_req, file, cb) => {
-    if (ALLOWED_MIME_TYPES.has(file.mimetype)) {
+    if (ALLOWED_IMAGE_MIME_TYPES.has(getBaseMimeType(file.mimetype))) {
       cb(null, true);
     } else {
       cb(new Error('Only JPEG, PNG, WebP, and GIF images are allowed.'));
@@ -22,13 +39,27 @@ const upload = multer({
   },
 });
 
-const handleMulterError = (err, res) => {
+const audioUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: MAX_AUDIO_SIZE_BYTES,
+  },
+  fileFilter: (_req, file, cb) => {
+    if (ALLOWED_AUDIO_MIME_TYPES.has(getBaseMimeType(file.mimetype))) {
+      cb(null, true);
+    } else {
+      cb(new Error('Unsupported audio format. Please record WebM, MP4, OGG, MP3, or WAV audio.'));
+    }
+  },
+});
+
+const handleMulterError = (err, res, maxLabel = '5 MB') => {
   if (err instanceof multer.MulterError) {
     if (err.code === 'LIMIT_FILE_SIZE') {
-      return res.status(400).json({ message: 'Each image must be 5 MB or smaller.' });
+      return res.status(400).json({ message: `File must be ${maxLabel} or smaller.` });
     }
     if (err.code === 'LIMIT_UNEXPECTED_FILE' || err.code === 'LIMIT_FILE_COUNT') {
-      return res.status(400).json({ message: 'Too many image files uploaded.' });
+      return res.status(400).json({ message: 'Too many files uploaded.' });
     }
     return res.status(400).json({ message: err.message });
   }
@@ -36,15 +67,22 @@ const handleMulterError = (err, res) => {
 };
 
 export const uploadSingleImage = (fieldName) => (req, res, next) => {
-  upload.single(fieldName)(req, res, (err) => {
-    if (err) return handleMulterError(err, res);
+  imageUpload.single(fieldName)(req, res, (err) => {
+    if (err) return handleMulterError(err, res, '5 MB');
     return next();
   });
 };
 
 export const uploadMultipleImages = (fieldName, maxCount = 5) => (req, res, next) => {
-  upload.array(fieldName, maxCount)(req, res, (err) => {
-    if (err) return handleMulterError(err, res);
+  imageUpload.array(fieldName, maxCount)(req, res, (err) => {
+    if (err) return handleMulterError(err, res, '5 MB');
+    return next();
+  });
+};
+
+export const uploadSingleAudio = (fieldName) => (req, res, next) => {
+  audioUpload.single(fieldName)(req, res, (err) => {
+    if (err) return handleMulterError(err, res, '15 MB');
     return next();
   });
 };

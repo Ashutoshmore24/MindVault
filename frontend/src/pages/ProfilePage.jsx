@@ -28,7 +28,7 @@ import {
 import Navbar from "../components/Navbar";
 import api from "../lib/axios";
 import { useTheme } from "../lib/themeContext";
-import { formatDate } from "../lib/utils";
+import { formatDate, stripMarkdown } from "../lib/utils";
 
 const getFirstValue = (value) => (Array.isArray(value) ? value[0] : value) || "";
 
@@ -416,7 +416,7 @@ export default function ProfilePage({ user, setUser }) {
 
               {/* Collapsible Edit Profile Form */}
               {isEditingProfile && (
-                <div className="pt-5 mt-5 space-y-5 border-t border-base-content/10">
+                <div className="pt-5 mt-5 space-y-5 border-t border-base-content/10 mv-slide-down">
                   <form onSubmit={handleSaveName} className="space-y-2">
                     <label className="text-sm font-medium text-base-content">Display Name</label>
                     <div className="flex flex-col gap-2 sm:flex-row">
@@ -509,9 +509,9 @@ export default function ProfilePage({ user, setUser }) {
                 <span className="text-sm">{notesError}</span>
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-3 mv-stagger">
                 {/* 1. Total Notes Created */}
-                <div className="p-5 border shadow-sm rounded-2xl bg-base-100/80 backdrop-blur-md border-base-content/10">
+                <div className="p-5 border shadow-sm rounded-2xl bg-base-100/80 backdrop-blur-md border-base-content/10 mv-card-hover">
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-medium text-base-content/65">
                       Total Notes Created
@@ -533,7 +533,7 @@ export default function ProfilePage({ user, setUser }) {
                 {/* 2. View Summarized Notes */}
                 <Link
                   to="/?filter=summarized"
-                  className="flex flex-col justify-between p-5 transition-all border shadow-sm group rounded-2xl bg-base-100/80 backdrop-blur-md border-base-content/10 hover:border-emerald-500/40"
+                  className="flex flex-col justify-between p-5 border shadow-sm group rounded-2xl bg-base-100/80 backdrop-blur-md border-base-content/10 hover:border-emerald-500/40 mv-card-hover"
                 >
                   <div>
                     <div className="flex items-center justify-between">
@@ -558,7 +558,7 @@ export default function ProfilePage({ user, setUser }) {
                 {overview.lastModifiedNote ? (
                   <Link
                     to={`/notes/${overview.lastModifiedNote._id}`}
-                    className="flex flex-col justify-between min-w-0 p-5 transition-all border shadow-sm group rounded-2xl bg-base-100/80 backdrop-blur-md border-base-content/10 hover:border-emerald-500/40"
+                    className="flex flex-col justify-between min-w-0 p-5 border shadow-sm group rounded-2xl bg-base-100/80 backdrop-blur-md border-base-content/10 hover:border-emerald-500/40 mv-card-hover"
                   >
                     <div className="min-w-0">
                       <span className="text-xs font-semibold tracking-wider uppercase text-base-content/50">
@@ -568,7 +568,7 @@ export default function ProfilePage({ user, setUser }) {
                         {overview.lastModifiedNote.title || "Untitled Note"}
                       </p>
                       <p className="mt-1 text-xs leading-relaxed break-words text-base-content/60 line-clamp-2">
-                        {overview.lastModifiedNote.content || "No description available."}
+                        {stripMarkdown(overview.lastModifiedNote.content) || "No description available."}
                       </p>
                     </div>
                     <span className="mt-3 text-[11px] font-medium text-base-content/45">
@@ -624,7 +624,7 @@ export default function ProfilePage({ user, setUser }) {
             </button>
 
             {showAdditionalSettings && (
-              <div className="px-5 pb-6 space-y-5 border-t sm:px-6 pt-5 border-base-content/10">
+              <div className="px-5 pb-6 space-y-5 border-t sm:px-6 pt-5 border-base-content/10 mv-slide-down">
                 {/* Preferences & Session */}
                 <div className="space-y-4">
                   <h3 className="text-sm font-semibold tracking-wider uppercase text-base-content/55">
@@ -729,7 +729,7 @@ export default function ProfilePage({ user, setUser }) {
                   </div>
 
                   {showDeleteConfirm && (
-                    <form onSubmit={handleDeleteAccount} className="pt-3 space-y-3 border-t border-error/20">
+                    <form onSubmit={handleDeleteAccount} className="pt-3 space-y-3 border-t border-error/20 mv-slide-down">
                       <p className="text-sm text-base-content/85">
                         You will be logged out immediately, and your account plus all notes,
                         images, and search entries will be permanently deleted in{" "}

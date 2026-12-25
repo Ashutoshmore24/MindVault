@@ -1,9 +1,18 @@
 import React, { useEffect, useRef } from 'react'
 import { useNavigate, Link } from 'react-router-dom'; 
-import { ArrowLeftIcon, ImagePlusIcon, XIcon } from 'lucide-react'
+import {
+  ArrowLeftIcon,
+  ImagePlusIcon,
+  Loader2Icon,
+  SparklesIcon,
+  Undo2Icon,
+  WandSparklesIcon,
+  XIcon,
+} from 'lucide-react'
 import toast from 'react-hot-toast'; 
 import api from '../lib/axios';
 import Navbar from '../components/Navbar';
+import RichMarkdownEditor from '../components/RichMarkdownEditor';
 
 const MAX_IMAGES = 5;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -19,6 +28,9 @@ export default function CreatePage({ user, setUser }) {
   const [content, setContent] = React.useState("");
   const [selectedImages, setSelectedImages] = React.useState([]);
   const [loading, setLoading] = React.useState(false);
+  const [fixingGrammar, setFixingGrammar] = React.useState(false);
+  const [suggestingTitle, setSuggestingTitle] = React.useState(false);
+  const [previousDraft, setPreviousDraft] = React.useState(null);
 
   const fileInputRef = useRef(null);
   const selectedImagesRef = useRef([]);
@@ -79,6 +91,64 @@ export default function CreatePage({ user, setUser }) {
     });
   };
 
+  const handleFixGrammar = async () => {
+    if (!title.trim() && !content.trim()) {
+      toast.error("Write a title or description first.");
+      return;
+    }
+
+    const original = { title, content };
+    setFixingGrammar(true);
+    try {
+      const res = await api.post("/api/notes/fix-grammar", original);
+      const nextTitle = typeof res.data?.title === "string" ? res.data.title : title;
+      const nextContent = typeof res.data?.content === "string" ? res.data.content : content;
+
+      if (nextTitle.trim() === title.trim() && nextContent.trim() === content.trim()) {
+        toast.success("Looks great! No grammar changes needed.");
+      } else {
+        setPreviousDraft(original);
+        setTitle(nextTitle);
+        setContent(nextContent);
+        toast.success("Grammar fixed for title & description! Click Undo to revert.");
+      }
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Failed to fix grammar.");
+    } finally {
+      setFixingGrammar(false);
+    }
+  };
+
+  const handleUndoGrammar = () => {
+    if (!previousDraft) return;
+    setTitle(previousDraft.title);
+    setContent(previousDraft.content);
+    setPreviousDraft(null);
+    toast.success("Reverted title & description.");
+  };
+
+  const handleSuggestTitle = async () => {
+    if (!content.trim()) {
+      toast.error("Write a description first to suggest a title.");
+      return;
+    }
+
+    setSuggestingTitle(true);
+    try {
+      const res = await api.post("/api/notes/suggest-title", { content });
+      if (res.data?.title) {
+        setTitle(res.data.title);
+        toast.success("Title suggested!");
+      }
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Failed to suggest a title.");
+    } finally {
+      setSuggestingTitle(false);
+    }
+  };
+
+  const aiBusy = fixingGrammar || suggestingTitle;
+
   const handleSubmit = async (e) => {
     e.preventDefault();
 
@@ -124,25 +194,91 @@ export default function CreatePage({ user, setUser }) {
     return (
       <div className="flex flex-col min-h-[100dvh]">
       <Navbar user={user} setUser={setUser} />
-      <div className="container px-3 py-6 mx-auto sm:px-6 sm:py-8">
-        <div className="max-w-2xl mx-auto">
-          <Link to={"/"} className="gap-1.5 mb-4 sm:mb-6 btn btn-ghost btn-sm sm:btn-md">
+      <div className="container px-2.5 py-4 mx-auto sm:px-6 sm:py-8">
+        <div className="max-w-4xl mx-auto">
+          <Link to={"/"} className="gap-1.5 mb-3 sm:mb-6 -ml-1 sm:ml-0 btn btn-ghost btn-sm sm:btn-md">
             <ArrowLeftIcon className="size-4 sm:size-5" />
             Back to Notes
           </Link>
 
-          <div className="border shadow-sm card rounded-2xl bg-base-100/85 backdrop-blur-md border-base-content/10">
-            <div className="p-5 sm:p-8 card-body">
-              <h2 className="mb-4 text-xl font-bold tracking-tight sm:text-2xl card-title">Create New Note</h2>
+          <div className="border shadow-sm card rounded-2xl bg-base-100/85 backdrop-blur-md border-base-content/10 mv-fade-up">
+            <div className="p-4 sm:p-8 card-body">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <h2 className="text-xl font-bold tracking-tight sm:text-2xl card-title">
+                  Create New Note
+                </h2>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleFixGrammar}
+                    disabled={aiBusy || (!title.trim() && !content.trim())}
+                    title="Fix spelling & grammar in both title and description"
+                    className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold transition-colors border rounded-xl border-emerald-500/35 bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20 disabled:opacity-50"
+                  >
+                    {fixingGrammar ? (
+                      <Loader2Icon className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <WandSparklesIcon className="w-3.5 h-3.5" />
+                    )}
+                    <span>{fixingGrammar ? "Fixing..." : "Fix Grammar"}</span>
+                  </button>
+
+                  {previousDraft && !fixingGrammar && (
+                    <button
+                      type="button"
+                      onClick={handleUndoGrammar}
+                      className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-medium transition-colors rounded-xl text-base-content/70 hover:bg-base-200 hover:text-base-content"
+                    >
+                      <Undo2Icon className="w-3.5 h-3.5" />
+                      Undo
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {aiBusy && (
+                <div className="mb-4 space-y-1.5 mv-slide-down" role="status" aria-live="polite">
+                  <div className="relative w-full h-1 overflow-hidden rounded-full bg-emerald-500/15">
+                    <div className="absolute inset-0 w-full h-full rounded-full bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-500 ai-progress-bar" />
+                  </div>
+                  <p className="text-xs text-base-content/60">
+                    {fixingGrammar
+                      ? "Fixing grammar in title and description..."
+                      : "Generating a title from your description..."}
+                  </p>
+                </div>
+              )}
+
               <form onSubmit={handleSubmit}>
                 <div className="mb-4 form-control">
-                  <label className="label">
-                    <span className="label-text">Title</span>
-                  </label>
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <label className="py-0 label">
+                      <span className="label-text">Title</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={handleSuggestTitle}
+                      disabled={aiBusy || !content.trim()}
+                      title={
+                        !content.trim()
+                          ? "Write a description first to suggest a title"
+                          : "Suggest a title based on your description"
+                      }
+                      className="inline-flex items-center gap-1.5 h-7 px-2.5 text-xs font-medium transition-colors border rounded-lg border-base-content/15 bg-base-200/60 hover:border-emerald-500/40 hover:text-emerald-500 disabled:opacity-45 disabled:cursor-not-allowed"
+                    >
+                      {suggestingTitle ? (
+                        <Loader2Icon className="w-3.5 h-3.5 animate-spin text-emerald-500" />
+                      ) : (
+                        <SparklesIcon className="w-3.5 h-3.5 text-emerald-500" />
+                      )}
+                      <span>{suggestingTitle ? "Suggesting..." : "Suggest Title"}</span>
+                    </button>
+                  </div>
                   <input
                     type="text"
                     placeholder="Note Title"
-                    className="input input-bordered"
+                    className="text-base input input-bordered sm:text-sm md:text-base"
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                   />
@@ -151,14 +287,13 @@ export default function CreatePage({ user, setUser }) {
                 <div className="mb-4 form-control">
                   <label className="label">
                     <span className="label-text">Content</span>
-                    </label>
-                    <textarea
-                      placeholder="Write your note here..."
-                      className="h-32 textarea textarea-bordered"
-                      value={content}
-                      onChange={(e) => setContent(e.target.value)}
-                    />
-                  </div>
+                  </label>
+                  <RichMarkdownEditor
+                    value={content}
+                    onChange={setContent}
+                    minHeightClass="min-h-[260px] sm:min-h-[320px]"
+                  />
+                </div>
 
                   <div className="mb-6 form-control">
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
@@ -189,7 +324,7 @@ export default function CreatePage({ user, setUser }) {
                         {selectedImages.map((item) => (
                           <div
                             key={item.id}
-                            className="relative overflow-hidden border rounded-lg group aspect-video border-base-300 bg-base-200"
+                            className="relative overflow-hidden border rounded-lg group aspect-video border-base-300 bg-base-200 mv-scale-in"
                           >
                             <img
                               src={item.previewUrl}

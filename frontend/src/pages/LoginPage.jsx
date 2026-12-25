@@ -124,7 +124,7 @@ export default function LoginPage({ setUser }) {
     >
       {/* Main Split Container */}
       <div
-        className={`w-full max-w-[1380px] rounded-[28px] overflow-hidden border shadow-2xl grid grid-cols-1 lg:grid-cols-[1.48fr_1fr] ${
+        className={`w-full max-w-[1380px] rounded-[28px] overflow-hidden border shadow-2xl grid grid-cols-1 lg:grid-cols-[1.48fr_1fr] mv-scale-in ${
           isDark
             ? "bg-[#0f172a] border-slate-800 shadow-black/50"
             : "bg-white border-slate-200/80 shadow-slate-300/60"
@@ -150,28 +150,29 @@ export default function LoginPage({ setUser }) {
             onClick={toggleTheme}
             aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
             title={isDark ? "Switch to light mode" : "Switch to dark mode"}
-            className={`absolute top-5 right-5 flex items-center justify-center w-9 h-9 rounded-xl border transition-colors ${
+            className={`absolute top-5 right-5 flex items-center justify-center w-9 h-9 rounded-xl border mv-btn-press ${
               isDark
                 ? "border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-amber-400"
                 : "border-slate-200 bg-white hover:bg-slate-50 text-slate-700 shadow-sm"
             }`}
           >
-            {isDark ? <SunIcon className="w-4 h-4" /> : <MoonIcon className="w-4 h-4" />}
+            {isDark ? <SunIcon key="sun" className="w-4 h-4 mv-icon-pop" /> : <MoonIcon key="moon" className="w-4 h-4 mv-icon-pop" />}
           </button>
 
           <div className="w-full max-w-sm mx-auto space-y-5">
-            {/* Compact mobile hero banner */}
-            <div className={`overflow-hidden border rounded-2xl lg:hidden ${isDark ? "border-slate-700/60" : "border-slate-200/80"}`}>
+            {/* Mobile / Tablet hero banner */}
+            <div className={`overflow-hidden border rounded-2xl shadow-md lg:hidden ${isDark ? "border-slate-700/60" : "border-slate-200/80"}`}>
               <img
-                src="/login_reference.png"
-                alt="MindVault"
-                className="object-cover object-top w-full h-36 sm:h-44"
+                src="/mobile_login_image.png"
+                alt="MindVault — Your Notes, Ideas & Knowledge All in One Place"
+                className="block w-full h-auto"
+                loading="eager"
               />
             </div>
 
             {/* Brand Emblem + Headline */}
             <div className="flex flex-col items-center text-center">
-              <div className="w-16 h-16 mb-4 overflow-hidden shadow-lg rounded-2xl shadow-indigo-900/25 bg-[#0e1026] ring-1 ring-indigo-500/30">
+              <div className="w-16 h-16 mb-4 overflow-hidden shadow-lg rounded-2xl shadow-indigo-900/25 bg-[#0e1026] ring-1 ring-indigo-500/30 mv-float">
                 <img
                   src="/mindvault_logo.png"
                   alt="MindVault logo"
@@ -255,7 +256,7 @@ export default function LoginPage({ setUser }) {
             {deletionDateText && (
               <div
                 role="status"
-                className={`p-3 text-xs leading-relaxed border rounded-xl border-amber-500/30 bg-amber-500/10 ${
+                className={`p-3 text-xs leading-relaxed border rounded-xl border-amber-500/30 bg-amber-500/10 mv-slide-down ${
                   isDark ? "text-amber-300" : "text-amber-800"
                 }`}
               >
@@ -268,7 +269,7 @@ export default function LoginPage({ setUser }) {
             {displayedError && (
               <div
                 role="alert"
-                className={`p-3 text-xs font-medium border rounded-xl border-rose-500/30 bg-rose-500/10 ${
+                className={`p-3 text-xs font-medium border rounded-xl border-rose-500/30 bg-rose-500/10 mv-slide-down ${
                   isDark ? "text-rose-300" : "text-rose-700"
                 }`}
               >
@@ -277,7 +278,7 @@ export default function LoginPage({ setUser }) {
             )}
 
             {/* Email + Password Form */}
-            <form onSubmit={handleSubmit} className="space-y-3.5">
+            <form key={mode} onSubmit={handleSubmit} className="space-y-3.5 mv-fade-in">
               {mode === "signup" && (
                 <label
                   className={`flex items-center gap-2.5 h-11 px-3.5 rounded-xl border transition-all focus-within:ring-2 focus-within:ring-violet-500/30 focus-within:border-violet-500 ${
@@ -354,7 +355,7 @@ export default function LoginPage({ setUser }) {
               <button
                 type="submit"
                 disabled={submitting}
-                className="flex items-center justify-center w-full gap-2 text-sm font-semibold text-white transition-all shadow-lg h-11 rounded-xl bg-gradient-to-r from-[#7c3aed] to-[#2563eb] hover:opacity-95 active:scale-[0.99] shadow-indigo-500/25 disabled:opacity-60"
+                className="flex items-center justify-center w-full gap-2 text-sm font-semibold text-white shadow-lg h-11 rounded-xl bg-gradient-to-r from-[#7c3aed] to-[#2563eb] hover:opacity-95 shadow-indigo-500/25 disabled:opacity-60 mv-btn-press"
               >
                 {submitting ? (
                   <>

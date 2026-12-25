@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Routes, Route, Navigate } from "react-router-dom";
+import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import toast, { Toaster } from "react-hot-toast";
 import api from "./lib/axios.js";
 import { ThemeProvider, useTheme } from "./lib/themeContext.jsx";
@@ -13,6 +13,7 @@ import TrashPage from "./pages/TrashPage.jsx";
 
 function AppShell() {
   const { theme } = useTheme();
+  const location = useLocation();
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -91,37 +92,39 @@ function AppShell() {
         }}
       />
 
-      <Routes>
-        {/* Unauthenticated Route */}
-        <Route
-          path="/login"
-          element={!user ? <LoginPage setUser={setUser} /> : <Navigate to="/" />}
-        />
+      <div key={location.pathname} className="mv-route-enter">
+        <Routes location={location}>
+          {/* Unauthenticated Route */}
+          <Route
+            path="/login"
+            element={!user ? <LoginPage setUser={setUser} /> : <Navigate to="/" />}
+          />
 
-        {/* Authenticated Routes */}
-        <Route
-          path="/"
-          element={user ? <HomePage user={user} setUser={setUser} /> : <Navigate to="/login" />}
-        />
-        <Route
-          path="/profile"
-          element={user ? <ProfilePage user={user} setUser={setUser} /> : <Navigate to="/login" />}
-        />
-        <Route
-          path="/trash"
-          element={user ? <TrashPage user={user} setUser={setUser} /> : <Navigate to="/login" />}
-        />
-        <Route
-          path="/create"
-          element={user ? <CreatePage user={user} setUser={setUser} /> : <Navigate to="/login" />}
-        />
-        <Route
-          path="/notes/:id"
-          element={user ? <NoteDetail /> : <Navigate to="/login" />}
-        />
+          {/* Authenticated Routes */}
+          <Route
+            path="/"
+            element={user ? <HomePage user={user} setUser={setUser} /> : <Navigate to="/login" />}
+          />
+          <Route
+            path="/profile"
+            element={user ? <ProfilePage user={user} setUser={setUser} /> : <Navigate to="/login" />}
+          />
+          <Route
+            path="/trash"
+            element={user ? <TrashPage user={user} setUser={setUser} /> : <Navigate to="/login" />}
+          />
+          <Route
+            path="/create"
+            element={user ? <CreatePage user={user} setUser={setUser} /> : <Navigate to="/login" />}
+          />
+          <Route
+            path="/notes/:id"
+            element={user ? <NoteDetail /> : <Navigate to="/login" />}
+          />
 
-        <Route path="*" element={<NotFoundPage />} />
-      </Routes>
+          <Route path="*" element={<NotFoundPage />} />
+        </Routes>
+      </div>
     </div>
   );
 }

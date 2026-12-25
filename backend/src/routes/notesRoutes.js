@@ -9,12 +9,15 @@ import {
   updateNote,
   togglePinNote,
   summarizeNote,
+  fixGrammar,
+  suggestTitle,
+  transcribeVoiceNote,
   deleteNote,
   restoreNote,
   permanentDeleteNote,
   emptyTrash,
 } from '../controllers/notes.controller.js';
-import { uploadMultipleImages } from '../middleware/upload.js';
+import { uploadMultipleImages, uploadSingleAudio } from '../middleware/upload.js';
 
 const router = express.Router();
 
@@ -31,6 +34,9 @@ router.get('/search', searchNotes);
 router.get('/trash', getTrashNotes);
 router.delete('/trash/empty', emptyTrash);
 router.post('/reindex', reindexUserNotes);
+router.post('/fix-grammar', fixGrammar);
+router.post('/suggest-title', suggestTitle);
+router.post('/transcribe', uploadSingleAudio('audio'), transcribeVoiceNote);
 
 router.get('/:id', getNoteById);
 router.post('/', uploadMultipleImages('images', 5), createNote);

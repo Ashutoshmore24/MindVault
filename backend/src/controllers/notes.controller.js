@@ -11,7 +11,13 @@ import {
     removeNoteFromIndex,
     searchNotesInElasticsearch,
 } from '../config/elasticsearch.js';
-import { isGeminiConfigured, summarizeNoteContent } from '../config/gemini.js';
+import {
+    fixNoteGrammar,
+    isGeminiConfigured,
+    suggestNoteTitle,
+    summarizeNoteContent,
+    transcribeAudioBuffer,
+} from '../config/gemini.js';
 
 const MAX_NOTE_ATTACHMENTS = 5;
 const MIN_SUMMARY_CHARS = 20;
@@ -386,6 +392,79 @@ async function summarizeNote(req, res) {
     }
 }
 
+async function fixGrammar(req, res) {
+    try {
+        if (!isGeminiConfigured()) {
+            return res.status(503).json({
+                message: "Gemini is not configured yet. Set GEMINI_API_KEY in backend/.env.",
+            });
+        }
+
+        const title = typeof req.body?.title === 'string' ? req.body.title : '';
+        const content = typeof req.body?.content === 'string' ? req.body.content : '';
+        if (!title.trim() && !content.trim()) {
+            return res.status(400).json({ message: "Write a title or description before fixing grammar." });
+        }
+
+        const corrected = await fixNoteGrammar({ title, content });
+        return res.status(200).json(corrected);
+    } catch (error) {
+        console.error("Error fixing grammar:", error);
+        return res.status(error.statusCode || 500).json({
+            message: error.statusCode ? error.message : "Failed to fix grammar.",
+        });
+    }
+}
+
+async function suggestTitle(req, res) {
+    try {
+        if (!isGeminiConfigured()) {
+            return res.status(503).json({
+                message: "Gemini is not configured yet. Set GEMINI_API_KEY in backend/.env.",
+            });
+        }
+
+        const content = typeof req.body?.content === 'string' ? req.body.content.trim() : '';
+        if (!content) {
+            return res.status(400).json({ message: "Write a description first to suggest a title." });
+        }
+
+        const title = await suggestNoteTitle({ content });
+        return res.status(200).json({ title });
+    } catch (error) {
+        console.error("Error suggesting title:", error);
+        return res.status(error.statusCode || 500).json({
+            message: error.statusCode ? error.message : "Failed to suggest a title.",
+        });
+    }
+}
+
+async function transcribeVoiceNote(req, res) {
+    try {
+        if (!isGeminiConfigured()) {
+            return res.status(503).json({
+                message: "Gemini is not configured yet. Set GEMINI_API_KEY in backend/.env.",
+            });
+        }
+
+        if (!req.file?.buffer?.length) {
+            return res.status(400).json({ message: "No audio recording received." });
+        }
+
+        const text = await transcribeAudioBuffer({
+            buffer: req.file.buffer,
+            mimeType: req.file.mimetype,
+        });
+
+        return res.status(200).json({ text });
+    } catch (error) {
+        console.error("Error transcribing audio:", error);
+        return res.status(error.statusCode || 500).json({
+            message: error.statusCode ? error.message : "Failed to transcribe audio.",
+        });
+    }
+}
+
 // Soft delete: moves note to Recycle Bin and removes from search index (keeps attachments for restore)
 async function deleteNote(req, res) {
     try {
@@ -502,6 +581,9 @@ export {
     updateNote,
     togglePinNote,
     summarizeNote,
+    fixGrammar,
+    suggestTitle,
+    transcribeVoiceNote,
     deleteNote,
     restoreNote,
     permanentDeleteNote,

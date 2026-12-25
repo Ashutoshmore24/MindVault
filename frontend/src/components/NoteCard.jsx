@@ -1,6 +1,6 @@
 import { ImageIcon, PinIcon, SparklesIcon, Trash2Icon } from "lucide-react";
 import toast from "react-hot-toast";
-import { formatDate } from "../lib/utils";
+import { formatDate, stripMarkdown } from "../lib/utils";
 import { Link } from "react-router-dom";
 import api from "../lib/axios.js";
 
@@ -49,7 +49,7 @@ const NoteCard = ({ note, setNotes, onTogglePin }) => {
   return (
     <Link
       to={`/notes/${note._id}`}
-      className={`group flex flex-col overflow-hidden rounded-2xl bg-base-100/80 backdrop-blur-md border shadow-sm hover:shadow-xl hover:-translate-y-0.5 transition-all duration-200 ${
+      className={`group flex flex-col overflow-hidden rounded-2xl bg-base-100/80 backdrop-blur-md border shadow-sm hover:shadow-xl mv-card-hover ${
         note.isPinned
           ? "border-amber-500/40 ring-1 ring-amber-500/15"
           : "border-base-content/10 hover:border-emerald-500/35"
@@ -83,7 +83,7 @@ const NoteCard = ({ note, setNotes, onTogglePin }) => {
             onClick={handleTogglePin}
             aria-label={note.isPinned ? "Unpin note" : "Pin note"}
             title={note.isPinned ? "Unpin note" : "Pin note"}
-            className={`flex-shrink-0 flex items-center justify-center w-7 h-7 rounded-lg transition-colors ${
+            className={`flex-shrink-0 flex items-center justify-center w-7 h-7 rounded-lg mv-btn-press ${
               note.isPinned
                 ? "text-amber-500 bg-amber-500/10"
                 : "text-base-content/40 hover:text-amber-500 hover:bg-amber-500/10"
@@ -95,7 +95,7 @@ const NoteCard = ({ note, setNotes, onTogglePin }) => {
 
         {/* Content */}
         <p className="mt-2 text-sm leading-relaxed break-words text-base-content/65 line-clamp-3">
-          {note.content}
+          {stripMarkdown(note.content)}
         </p>
 
         {hasAiSummary && (
@@ -113,7 +113,7 @@ const NoteCard = ({ note, setNotes, onTogglePin }) => {
 
           <button
             type="button"
-            className="flex items-center justify-center transition-colors rounded-lg w-7 h-7 text-base-content/45 hover:text-error hover:bg-error/10"
+            className="flex items-center justify-center rounded-lg w-7 h-7 text-base-content/45 hover:text-error hover:bg-error/10 mv-btn-press"
             onClick={(e) => handleMoveToTrash(e, note._id)}
             title="Move to Recycle Bin"
             aria-label="Move to Recycle Bin"

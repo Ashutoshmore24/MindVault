@@ -170,7 +170,7 @@ const HomePage = ({ user, setUser }) => {
           {isRateLimited && <RateLimitedUI />}
 
           {/* Workspace Header + Search */}
-          <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+          <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between mv-fade-up">
             <div>
               <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl text-base-content">
                 {firstName ? `${firstName}'s Vault` : "Your Vault"}
@@ -239,7 +239,7 @@ const HomePage = ({ user, setUser }) => {
               </div>
 
               {trimmedQuery && !isWaitingForSearch && !isRateLimited && (
-                <div className="flex flex-wrap items-center justify-between gap-2 px-1 mt-2 text-xs text-base-content/60">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-1 mt-2 text-xs text-base-content/60 mv-slide-down">
                   <span>
                     {displayedNotes.length} {displayedNotes.length === 1 ? "result" : "results"} for &ldquo;{trimmedQuery}&rdquo;
                   </span>
@@ -272,8 +272,8 @@ const HomePage = ({ user, setUser }) => {
           )}
 
           {!loading && !isWaitingForSearch && !isRateLimited && !trimmedQuery && notes.length === 0 && (
-            <div className="flex flex-col items-center px-6 py-16 text-center border border-dashed rounded-2xl border-base-content/15 bg-base-100/50 backdrop-blur-sm">
-              <div className="flex items-center justify-center w-12 h-12 mb-4 border rounded-2xl bg-emerald-500/10 border-emerald-500/25">
+            <div className="flex flex-col items-center px-6 py-16 text-center border border-dashed rounded-2xl border-base-content/15 bg-base-100/50 backdrop-blur-sm mv-scale-in">
+              <div className="flex items-center justify-center w-12 h-12 mb-4 border rounded-2xl bg-emerald-500/10 border-emerald-500/25 mv-float">
                 <SparklesIcon className="w-5 h-5 text-emerald-500" />
               </div>
               <p className="text-lg font-semibold text-base-content">Your vault is empty</p>
@@ -296,7 +296,7 @@ const HomePage = ({ user, setUser }) => {
                 <PinIcon className="w-3.5 h-3.5 text-amber-500 fill-current" />
                 Pinned ({pinnedNotes.length})
               </h2>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 sm:gap-5">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 sm:gap-5 mv-stagger">
                 {pinnedNotes.map((note) => (
                   <NoteCard
                     key={note._id}
@@ -316,7 +316,7 @@ const HomePage = ({ user, setUser }) => {
                   Other Notes ({unpinnedNotes.length})
                 </h2>
               )}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 sm:gap-5">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 sm:gap-5 mv-stagger">
                 {unpinnedNotes.length > 0 ? (
                   unpinnedNotes.map((note) => (
                     <NoteCard
