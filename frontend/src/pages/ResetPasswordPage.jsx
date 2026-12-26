@@ -44,7 +44,11 @@ export default function ResetPasswordPage() {
 
     setSubmitting(true);
     try {
-      const res = await api.post("/auth/reset-password", { token, newPassword });
+      const res = await api.post("/auth/reset-password", {
+        token,
+        newPassword,
+        confirmPassword,
+      });
       toast.success(
         res.data?.message || "Password reset successfully! Please sign in with your new password."
       );
@@ -150,7 +154,9 @@ export default function ResetPasswordPage() {
                 }`}
               >
                 <p>{errorMessage}</p>
-                {errorMessage.toLowerCase().includes("expired") && (
+                {(errorMessage.toLowerCase().includes("expired") ||
+                  errorMessage.toLowerCase().includes("invalidated") ||
+                  errorMessage.toLowerCase().includes("failed attempts")) && (
                   <Link
                     to="/forgot-password"
                     className="inline-block mt-1.5 font-semibold underline"

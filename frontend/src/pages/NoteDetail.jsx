@@ -23,6 +23,7 @@ import { formatDate } from "../lib/utils.js";
 
 const MAX_IMAGES = 5;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_TOTAL_IMAGE_BYTES = 15 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = new Set([
   "image/jpeg",
   "image/png",
@@ -94,6 +95,7 @@ export default function NoteDetail() {
     }
 
     const valid = [];
+    let runningTotalBytes = newImages.reduce((sum, item) => sum + (item.file?.size || 0), 0);
     for (const file of incoming) {
       if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
         toast.error(`Skipped "${file.name}": only JPEG, PNG, WebP, or GIF allowed.`);
@@ -103,10 +105,15 @@ export default function NoteDetail() {
         toast.error(`Skipped "${file.name}": must be 5 MB or smaller.`);
         continue;
       }
+      if (runningTotalBytes + file.size > MAX_TOTAL_IMAGE_BYTES) {
+        toast.error(`Skipped "${file.name}": total new uploads cannot exceed 15 MB.`);
+        continue;
+      }
       if (valid.length >= remainingSlots) {
         toast.error(`Only ${MAX_IMAGES} images can be attached per note.`);
         break;
       }
+      runningTotalBytes += file.size;
       valid.push({
         id: `${file.name}-${file.lastModified}-${Math.random().toString(36).slice(2)}`,
         file,
@@ -640,7 +647,10 @@ export default function NoteDetail() {
           <div className="pt-4 space-y-3 border-t border-base-300">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-sm font-medium text-base-content/70">
-                Attachments ({totalAttachments}/{MAX_IMAGES})
+                Attachments ({totalAttachments}/{MAX_IMAGES}){" "}
+                <span className="text-xs font-normal text-base-content/50">
+                  (max 5 MB each, 15 MB total)
+                </span>
               </span>
               {!isTrashed && (
                 <>

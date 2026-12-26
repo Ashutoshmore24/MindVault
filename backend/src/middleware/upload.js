@@ -1,6 +1,7 @@
 import multer from 'multer';
 
-const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB per image
+const MAX_NOTE_IMAGES_TOTAL_BYTES = 15 * 1024 * 1024; // 15 MB total per note upload
 const MAX_AUDIO_SIZE_BYTES = 15 * 1024 * 1024; // 15 MB
 
 const ALLOWED_IMAGE_MIME_TYPES = new Set([
@@ -76,6 +77,15 @@ export const uploadSingleImage = (fieldName) => (req, res, next) => {
 export const uploadMultipleImages = (fieldName, maxCount = 5) => (req, res, next) => {
   imageUpload.array(fieldName, maxCount)(req, res, (err) => {
     if (err) return handleMulterError(err, res, '5 MB');
+
+    const files = Array.isArray(req.files) ? req.files : [];
+    const totalBytes = files.reduce((sum, file) => sum + (file.size || 0), 0);
+    if (totalBytes > MAX_NOTE_IMAGES_TOTAL_BYTES) {
+      return res.status(400).json({
+        message: 'Total image attachments must be 15 MB or smaller per upload.',
+      });
+    }
+
     return next();
   });
 };
