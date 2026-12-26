@@ -12,6 +12,12 @@ const ensureSparseAuthIndexes = async () => {
       console.log('Dropped legacy non-sparse googleId_1 index.');
     }
     await User.syncIndexes();
+
+    // Ensure pre-existing accounts created before email verification aren't locked out
+    await User.updateMany(
+      { isEmailVerified: { $exists: false } },
+      { $set: { isEmailVerified: true, emailVerifiedAt: new Date() } }
+    );
   } catch (error) {
     // Collection may not exist yet on a fresh database
     if (error.codeName !== 'NamespaceNotFound') {

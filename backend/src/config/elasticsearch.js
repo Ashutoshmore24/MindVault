@@ -19,6 +19,7 @@ const SEARCH_SOURCE_FIELDS = [
 const NOTES_MAPPING_PROPERTIES = {
   userId: { type: 'keyword' },
   isDeleted: { type: 'boolean' },
+  isArchived: { type: 'boolean' },
   isPinned: { type: 'boolean' },
   hasSummary: { type: 'boolean' },
   title: { type: 'text' },
@@ -97,6 +98,7 @@ export const ensureNotesIndex = async () => {
 const toDocument = (note) => ({
   userId: note.user ? note.user.toString() : '',
   isDeleted: Boolean(note.isDeleted),
+  isArchived: Boolean(note.isArchived),
   isPinned: Boolean(note.isPinned),
   hasSummary: Boolean(note.summary),
   title: note.title || '',
@@ -110,7 +112,7 @@ const toDocument = (note) => ({
 export const indexNote = async (note) => {
   const client = getElasticsearchClient();
   if (!client || !note?._id || !note?.user) return;
-  if (note.isDeleted) {
+  if (note.isDeleted || note.isArchived) {
     await removeNoteFromIndex(note._id);
     return;
   }
@@ -145,7 +147,9 @@ export const removeNoteFromIndex = async (noteId) => {
 
 const bulkIndexNotes = async (notes, { refresh = false } = {}) => {
   const client = getElasticsearchClient();
-  const indexableNotes = notes.filter((note) => note?._id && note?.user && !note.isDeleted);
+  const indexableNotes = notes.filter(
+    (note) => note?._id && note?.user && !note.isDeleted && !note.isArchived
+  );
   if (!client || !indexableNotes.length) return 0;
 
   await ensureNotesIndex();
@@ -164,7 +168,7 @@ const bulkIndexNotes = async (notes, { refresh = false } = {}) => {
 };
 
 const NOTE_SELECT_FIELDS =
-  'user title content isPinned isDeleted summary attachments createdAt updatedAt';
+  'user title content isPinned isArchived isDeleted summary attachments createdAt updatedAt';
 
 export const reindexAllNotes = async ({ force = true } = {}) => {
   if (!isElasticsearchConfigured()) return 0;
@@ -174,6 +178,7 @@ export const reindexAllNotes = async ({ force = true } = {}) => {
   const activeQuery = {
     user: { $exists: true, $ne: null },
     isDeleted: { $ne: true },
+    isArchived: { $ne: true },
   };
 
   if (!force) {
@@ -199,6 +204,7 @@ export const reindexNotesForUser = async (userId) => {
   const notes = await Note.find({
     user: userId,
     isDeleted: { $ne: true },
+    isArchived: { $ne: true },
   })
     .select(NOTE_SELECT_FIELDS)
     .lean();

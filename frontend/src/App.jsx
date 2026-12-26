@@ -9,7 +9,11 @@ import NoteDetail from "./pages/NoteDetail.jsx";
 import NotFoundPage from "./components/NotFoundPage.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
 import ProfilePage from "./pages/ProfilePage.jsx";
+import ArchivePage from "./pages/ArchivePage.jsx";
 import TrashPage from "./pages/TrashPage.jsx";
+import VerifyEmailPage from "./pages/VerifyEmailPage.jsx";
+import ForgotPasswordPage from "./pages/ForgotPasswordPage.jsx";
+import ResetPasswordPage from "./pages/ResetPasswordPage.jsx";
 
 function AppShell() {
   const { theme } = useTheme();
@@ -94,11 +98,14 @@ function AppShell() {
 
       <div key={location.pathname} className="mv-route-enter">
         <Routes location={location}>
-          {/* Unauthenticated Route */}
+          {/* Unauthenticated & Public Auth Routes */}
           <Route
             path="/login"
             element={!user ? <LoginPage setUser={setUser} /> : <Navigate to="/" />}
           />
+          <Route path="/verify-email" element={<VerifyEmailPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
 
           {/* Authenticated Routes */}
           <Route
@@ -108,6 +115,10 @@ function AppShell() {
           <Route
             path="/profile"
             element={user ? <ProfilePage user={user} setUser={setUser} /> : <Navigate to="/login" />}
+          />
+          <Route
+            path="/archive"
+            element={user ? <ArchivePage user={user} setUser={setUser} /> : <Navigate to="/login" />}
           />
           <Route
             path="/trash"

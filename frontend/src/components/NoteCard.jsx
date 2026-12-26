@@ -1,10 +1,10 @@
-import { ImageIcon, PinIcon, SparklesIcon, Trash2Icon } from "lucide-react";
+import { ArchiveIcon, ImageIcon, PinIcon, SparklesIcon, Trash2Icon } from "lucide-react";
 import toast from "react-hot-toast";
 import { formatDate, stripMarkdown } from "../lib/utils";
 import { Link } from "react-router-dom";
 import api from "../lib/axios.js";
 
-const NoteCard = ({ note, setNotes, onTogglePin }) => {
+const NoteCard = ({ note, setNotes, onTogglePin, onArchiveNote, onDeleteNote }) => {
   const handleTogglePin = async (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -28,13 +28,35 @@ const NoteCard = ({ note, setNotes, onTogglePin }) => {
     }
   };
 
+  const handleArchive = async (e, id) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    try {
+      await api.patch(`/api/notes/${id}/archive`, { isArchived: true });
+      if (onArchiveNote) {
+        onArchiveNote(id, Boolean(note.isPinned));
+      } else {
+        setNotes((prev) => prev.filter((item) => item._id !== id));
+      }
+      toast.success("Note archived");
+    } catch (error) {
+      console.error("Error archiving note", error);
+      toast.error("Failed to archive note");
+    }
+  };
+
   const handleMoveToTrash = async (e, id) => {
     e.preventDefault();
     e.stopPropagation();
 
     try {
       await api.delete(`/api/notes/${id}`);
-      setNotes((prev) => prev.filter((item) => item._id !== id));
+      if (onDeleteNote) {
+        onDeleteNote(id, Boolean(note.isPinned));
+      } else {
+        setNotes((prev) => prev.filter((item) => item._id !== id));
+      }
       toast.success("Moved to Recycle Bin");
     } catch (error) {
       console.error("Error moving note to Recycle Bin", error);
@@ -111,15 +133,27 @@ const NoteCard = ({ note, setNotes, onTogglePin }) => {
             {formatDate(new Date(note.createdAt))}
           </span>
 
-          <button
-            type="button"
-            className="flex items-center justify-center rounded-lg w-7 h-7 text-base-content/45 hover:text-error hover:bg-error/10 mv-btn-press"
-            onClick={(e) => handleMoveToTrash(e, note._id)}
-            title="Move to Recycle Bin"
-            aria-label="Move to Recycle Bin"
-          >
-            <Trash2Icon className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              className="flex items-center justify-center rounded-lg w-7 h-7 text-base-content/45 hover:text-indigo-400 hover:bg-indigo-500/10 mv-btn-press"
+              onClick={(e) => handleArchive(e, note._id)}
+              title="Archive note"
+              aria-label="Archive note"
+            >
+              <ArchiveIcon className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              type="button"
+              className="flex items-center justify-center rounded-lg w-7 h-7 text-base-content/45 hover:text-error hover:bg-error/10 mv-btn-press"
+              onClick={(e) => handleMoveToTrash(e, note._id)}
+              title="Move to Recycle Bin"
+              aria-label="Move to Recycle Bin"
+            >
+              <Trash2Icon className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       </div>
     </Link>

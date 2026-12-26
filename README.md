@@ -30,9 +30,10 @@ Whether it's a quick idea, an important note, an image, or something worth remem
 - **Instant Search** — Find notes quickly with intelligent fuzzy search.
 - **Image Attachments** — Add images to your notes.
 - **Recycle Bin** — Restore deleted notes or remove them permanently.
-- **Secure Authentication** — Sign in using email, Google or GitHub.
+- **Secure Authentication** — Sign in with email & password (strict email verification required), Google, or GitHub OAuth, plus forgot/reset password and per-IP auth rate limiting.
+- **Transactional Email Delivery** — Brevo API integration for email verification, password reset links, password-change security alerts, and 5-day account deletion notices.
 - **Dark & Light Mode** — Choose your preferred experience.
-- **Privacy Controls** — Export your data and manage account deletion.
+- **Privacy Controls** — Export your data and manage account deletion (5-day grace period).
 
 ## 🛠️ Built With
 
@@ -45,6 +46,7 @@ Whether it's a quick idea, an important note, an image, or something worth remem
 | React Router | Upstash Redis |
 | Axios | Cloudinary |
 | Lucide React | Google Gemini AI |
+| React Markdown | Brevo Email API |
 
 ## 🏗️ Project Structure
 
@@ -54,10 +56,16 @@ MindVault/
 │   └── src/
 │       ├── auth/
 │       ├── config/
+│       │   └── email.js          # Brevo transactional email service
 │       ├── controllers/
 │       ├── middleware/
+│       │   └── authRateLimiter.js # Per-IP sliding-window limiter for auth routes
 │       ├── models/
+│       │   └── AuthToken.js      # SHA-256 hashed TTL tokens (verify & reset)
 │       ├── routes/
+│       ├── utils/
+│       │   ├── accountCleanup.js # 5-day deletion grace period cleanup
+│       │   └── authTokens.js     # Token issuance, cooldown & atomic consumption
 │       └── server.js
 │
 ├── frontend/
@@ -66,6 +74,9 @@ MindVault/
 │       ├── components/
 │       ├── lib/
 │       ├── pages/
+│       │   ├── VerifyEmailPage.jsx
+│       │   ├── ForgotPasswordPage.jsx
+│       │   └── ResetPasswordPage.jsx
 │       └── App.jsx
 │
 ├── .github/
@@ -140,9 +151,12 @@ The backend uses environment variables for configuration.
 | `UPSTASH_REDIS_REST_TOKEN` | Rate limiting |
 | `ELASTICSEARCH_NODE` | Smart search |
 | `ELASTICSEARCH_API_KEY` | Search authentication |
-| `GEMINI_API_KEY` | AI summaries |
+| `GEMINI_API_KEY` | AI summaries, grammar fixes & title suggestions |
+| `BREVO_API_KEY` | Transactional email delivery via Brevo API |
+| `EMAIL_FROM` | Verified sender email address in Brevo |
+| `EMAIL_FROM_NAME` | Sender display name (defaults to `MindVault`) |
 
-Some integrations are optional. MindVault supports MongoDB-based Standard search when Elasticsearch is not configured.
+Some integrations are optional. MindVault supports MongoDB-based Standard search when Elasticsearch is not configured. When `BREVO_API_KEY` or `EMAIL_FROM` is unset in local development, verification and password-reset links are printed to the backend console instead of sending live emails (production returns `503`).
 
 **Important:** Never commit your `.env` file or expose your API credentials.
 
