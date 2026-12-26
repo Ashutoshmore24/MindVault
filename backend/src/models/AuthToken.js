@@ -18,6 +18,10 @@ const authTokenSchema = new mongoose.Schema(
       required: true,
       unique: true,
     },
+    failedAttempts: {
+      type: Number,
+      default: 0,
+    },
     expiresAt: {
       type: Date,
       required: true,

@@ -22,18 +22,21 @@ Whether it's a quick idea, an important note, an image, or something worth remem
 
 ## 🚀 Features
 
-- **Smart Notes** — Create, edit, pin and organize your notes.
-- **AI Grammar Correction** — Improve writing clarity and fix grammatical mistakes.
+- **Smart Notes** — Create, edit, pin, archive, and organize your notes with **Load More** pagination.
+- **Rich Markdown Editor** — Format notes with headings, checklists, lists, code blocks, links, and live preview.
+- **Voice-to-Note** — Record audio directly in the editor and transcribe it into note content with Gemini.
+- **AI Grammar Correction** — Fix spelling and grammar for both title and description in one click (with Undo).
 - **AI Title Suggestions** — Generate meaningful titles from your note descriptions.
-- **Rich Markdown Editor** — Format notes with headings, lists, code blocks, links and more.
 - **AI Summaries** — Turn lengthy notes into concise, meaningful summaries.
-- **Instant Search** — Find notes quickly with intelligent fuzzy search.
-- **Image Attachments** — Add images to your notes.
-- **Recycle Bin** — Restore deleted notes or remove them permanently.
-- **Secure Authentication** — Sign in with email & password (strict email verification required), Google, or GitHub OAuth, plus forgot/reset password and per-IP auth rate limiting.
+- **Instant Search** — Find notes quickly with typo-tolerant Elasticsearch fuzzy search (automatic MongoDB fallback).
+- **Image Attachments** — Attach up to 5 images per note (5 MB each, 15 MB total per upload) via Cloudinary.
+- **Archive** — Move notes out of your main vault without deleting them; unarchive anytime.
+- **Recycle Bin** — Soft-delete notes, restore them, or remove them permanently.
+- **Secure Authentication** — Email & password (strict email verification required), Google, or GitHub OAuth, plus forgot/reset password and per-IP auth rate limiting.
 - **Transactional Email Delivery** — Brevo API integration for email verification, password reset links, password-change security alerts, and 5-day account deletion notices.
-- **Dark & Light Mode** — Choose your preferred experience.
-- **Privacy Controls** — Export your data and manage account deletion (5-day grace period).
+- **Rolling 24-Hour Usage Limits** — MongoDB TTL-backed per-user quotas to protect email delivery and media storage.
+- **Responsive Design & Mobile Menu** — Adaptive split-screen auth, mobile hamburger navigation drawer, smooth animations, and instant dark/light mode switching.
+- **Privacy Controls** — Export your vault as JSON and manage account deletion with a 5-day grace period.
 
 ## 🛠️ Built With
 
@@ -48,6 +51,20 @@ Whether it's a quick idea, an important note, an image, or something worth remem
 | Lucide React | Google Gemini AI |
 | React Markdown | Brevo Email API |
 
+## 🛡️ Usage Limits (Rolling 24-Hour Window)
+
+Per-user quotas are tracked with MongoDB TTL records (`UsageEvent`) using an exact rolling 24-hour window and return `429` with `Retry-After` headers when exceeded:
+
+| Action | Limit | Cooldown / Extra Rules |
+|---|---|---|
+| Email verification / resend | 3 / day | 60-second cooldown (signup counts as #1) |
+| Forgot password emails | 3 / day | 5-minute cooldown |
+| Password reset | — | 30-min token expiry; invalidated after 3 failed attempts |
+| Password changes | 3 / day | Checked before hashing; refunded if save fails |
+| Account deletion requests | 1 / day | 5-day cancellation grace period |
+| Profile picture uploads | 3 / day | 5 MB max per image |
+| Notes with image attachments | 5 / day | Up to 5 images/note, 5 MB/image, 15 MB total per upload |
+
 ## 🏗️ Project Structure
 
 ```text
@@ -56,16 +73,19 @@ MindVault/
 │   └── src/
 │       ├── auth/
 │       ├── config/
-│       │   └── email.js          # Brevo transactional email service
+│       │   └── email.js           # Brevo transactional email service
 │       ├── controllers/
 │       ├── middleware/
-│       │   └── authRateLimiter.js # Per-IP sliding-window limiter for auth routes
+│       │   ├── authRateLimiter.js # Per-IP sliding-window limiter for auth routes
+│       │   └── upload.js          # Multer validation (5 MB/image, 15 MB total)
 │       ├── models/
-│       │   └── AuthToken.js      # SHA-256 hashed TTL tokens (verify & reset)
+│       │   ├── AuthToken.js       # SHA-256 hashed TTL tokens (verify & reset)
+│       │   └── UsageEvent.js      # Rolling 24-hour per-user usage events (TTL)
 │       ├── routes/
 │       ├── utils/
-│       │   ├── accountCleanup.js # 5-day deletion grace period cleanup
-│       │   └── authTokens.js     # Token issuance, cooldown & atomic consumption
+│       │   ├── accountCleanup.js  # 5-day deletion grace period cleanup
+│       │   ├── authTokens.js      # Token issuance, cooldown & attempt lockouts
+│       │   └── usageLimits.js     # Rolling 24h limit evaluation & refunds
 │       └── server.js
 │
 ├── frontend/
@@ -74,6 +94,7 @@ MindVault/
 │       ├── components/
 │       ├── lib/
 │       ├── pages/
+│       │   ├── ArchivePage.jsx
 │       │   ├── VerifyEmailPage.jsx
 │       │   ├── ForgotPasswordPage.jsx
 │       │   └── ResetPasswordPage.jsx
@@ -151,7 +172,8 @@ The backend uses environment variables for configuration.
 | `UPSTASH_REDIS_REST_TOKEN` | Rate limiting |
 | `ELASTICSEARCH_NODE` | Smart search |
 | `ELASTICSEARCH_API_KEY` | Search authentication |
-| `GEMINI_API_KEY` | AI summaries, grammar fixes & title suggestions |
+| `GEMINI_API_KEY` | AI summaries, grammar fixes, title suggestions & voice transcription |
+| `GEMINI_MODEL` | Optional Gemini model override (defaults to `gemini-3.5-flash-lite`) |
 | `BREVO_API_KEY` | Transactional email delivery via Brevo API |
 | `EMAIL_FROM` | Verified sender email address in Brevo |
 | `EMAIL_FROM_NAME` | Sender display name (defaults to `MindVault`) |

@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import User from '../models/User.js';
 import Note from '../models/Note.js';
 import AuthToken from '../models/AuthToken.js';
+import UsageEvent from '../models/UsageEvent.js';
 import { deleteCloudinaryImage } from '../config/cloudinary.js';
 import { removeNoteFromIndex } from '../config/elasticsearch.js';
 
@@ -27,6 +28,7 @@ export const permanentlyDeleteUser = async (userId) => {
 
   await Note.deleteMany({ user: user._id });
   await AuthToken.deleteMany({ userId: user._id });
+  await UsageEvent.deleteMany({ userKey: user._id.toString() });
 
   // Clean up any active Mongo-backed sessions belonging to this user
   try {

@@ -18,9 +18,32 @@ import {
     summarizeNoteContent,
     transcribeAudioBuffer,
 } from '../config/gemini.js';
+import {
+    MAX_IMAGE_SIZE_BYTES,
+    MAX_NOTE_IMAGES,
+    MAX_NOTE_IMAGES_TOTAL_BYTES,
+    checkAndConsumeUsage,
+    refundUsage,
+    sendLimitExceeded,
+} from '../utils/usageLimits.js';
 
-const MAX_NOTE_ATTACHMENTS = 5;
+const MAX_NOTE_ATTACHMENTS = MAX_NOTE_IMAGES;
 const MIN_SUMMARY_CHARS = 20;
+
+const validateImageBatch = (files) => {
+    let totalBytes = 0;
+    for (const file of files) {
+        const size = file.size ?? file.buffer?.length ?? 0;
+        if (size > MAX_IMAGE_SIZE_BYTES) {
+            return 'Each image must be 5 MB or smaller.';
+        }
+        totalBytes += size;
+    }
+    if (totalBytes > MAX_NOTE_IMAGES_TOTAL_BYTES) {
+        return 'Total image attachments must be 15 MB or smaller per upload.';
+    }
+    return null;
+};
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -246,6 +269,7 @@ async function getNoteById(req, res) {
 
 async function createNote(req, res) {
     let uploadedAttachments = [];
+    let usageEventId = null;
     try {
         const title = req.body.title?.trim();
         const content = req.body.content?.trim();
@@ -262,11 +286,23 @@ async function createNote(req, res) {
         }
 
         if (files.length > 0) {
+            const batchError = validateImageBatch(files);
+            if (batchError) {
+                return res.status(400).json({ message: batchError });
+            }
             if (!isCloudinaryConfigured()) {
                 return res.status(503).json({
                     message: "Cloudinary is not configured yet. Set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET.",
                 });
             }
+            const usage = await checkAndConsumeUsage({
+                userId: req.user._id,
+                action: 'note_image_upload',
+            });
+            if (!usage.allowed) {
+                return sendLimitExceeded(res, usage);
+            }
+            usageEventId = usage.eventId;
             uploadedAttachments = await uploadNoteImages(files);
         }
 
@@ -284,6 +320,7 @@ async function createNote(req, res) {
         await indexNote(savedNote);
         res.status(201).json({ savedNote });
     } catch (error) {
+        await refundUsage(usageEventId);
         if (uploadedAttachments.length > 0) {
             await Promise.all(
                 uploadedAttachments.map((att) => deleteCloudinaryImage(att.publicId))
@@ -298,6 +335,7 @@ async function createNote(req, res) {
 
 async function updateNote(req, res) {
     let uploadedAttachments = [];
+    let usageEventId = null;
     try {
         const existingNote = await Note.findOne({ _id: req.params.id, user: req.user._id });
         if (!existingNote) {
@@ -337,11 +375,23 @@ async function updateNote(req, res) {
         }
 
         if (files.length > 0) {
+            const batchError = validateImageBatch(files);
+            if (batchError) {
+                return res.status(400).json({ message: batchError });
+            }
             if (!isCloudinaryConfigured()) {
                 return res.status(503).json({
                     message: "Cloudinary is not configured yet. Set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET.",
                 });
             }
+            const usage = await checkAndConsumeUsage({
+                userId: req.user._id,
+                action: 'note_image_upload',
+            });
+            if (!usage.allowed) {
+                return sendLimitExceeded(res, usage);
+            }
+            usageEventId = usage.eventId;
             uploadedAttachments = await uploadNoteImages(files);
         }
 
@@ -373,6 +423,7 @@ async function updateNote(req, res) {
 
         res.status(200).json({ updatedNote });
     } catch (error) {
+        await refundUsage(usageEventId);
         if (uploadedAttachments.length > 0) {
             await Promise.all(
                 uploadedAttachments.map((att) => deleteCloudinaryImage(att.publicId))

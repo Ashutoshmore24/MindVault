@@ -16,6 +16,7 @@ import RichMarkdownEditor from '../components/RichMarkdownEditor';
 
 const MAX_IMAGES = 5;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_TOTAL_IMAGE_BYTES = 15 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = new Set([
   "image/jpeg",
   "image/png",
@@ -58,6 +59,7 @@ export default function CreatePage({ user, setUser }) {
     }
 
     const valid = [];
+    let runningTotalBytes = selectedImages.reduce((sum, item) => sum + (item.file?.size || 0), 0);
     for (const file of incoming) {
       if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
         toast.error(`Skipped "${file.name}": only JPEG, PNG, WebP, or GIF allowed.`);
@@ -67,10 +69,15 @@ export default function CreatePage({ user, setUser }) {
         toast.error(`Skipped "${file.name}": must be 5 MB or smaller.`);
         continue;
       }
+      if (runningTotalBytes + file.size > MAX_TOTAL_IMAGE_BYTES) {
+        toast.error(`Skipped "${file.name}": total attachments cannot exceed 15 MB.`);
+        continue;
+      }
       if (valid.length >= remainingSlots) {
         toast.error(`Only ${MAX_IMAGES} images can be attached per note.`);
         break;
       }
+      runningTotalBytes += file.size;
       valid.push({
         id: `${file.name}-${file.lastModified}-${Math.random().toString(36).slice(2)}`,
         file,
@@ -298,7 +305,10 @@ export default function CreatePage({ user, setUser }) {
                   <div className="mb-6 form-control">
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                       <span className="label-text">
-                        Attachments ({selectedImages.length}/{MAX_IMAGES})
+                        Attachments ({selectedImages.length}/{MAX_IMAGES}){" "}
+                        <span className="text-xs text-base-content/50">
+                          (max 5 MB each, 15 MB total)
+                        </span>
                       </span>
                       <button
                         type="button"

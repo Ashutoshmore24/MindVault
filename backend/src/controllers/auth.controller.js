@@ -23,12 +23,21 @@ import {
     handlePendingDeletionOnLogin,
 } from '../utils/accountCleanup.js';
 import {
+    MAX_RESET_FAILED_ATTEMPTS,
     RESET_PASSWORD_TTL_MS,
     VERIFY_EMAIL_TTL_MS,
     consumeAuthToken,
-    hasRecentToken,
+    consumeAuthTokenById,
+    findActiveAuthToken,
     issueAuthToken,
+    recordFailedTokenAttempt,
 } from '../utils/authTokens.js';
+import {
+    checkAndConsumeUsage,
+    checkUsageLimit,
+    refundUsage,
+    sendLimitExceeded,
+} from '../utils/usageLimits.js';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_PASSWORD_LENGTH = 8;
@@ -178,6 +187,11 @@ const signupWithEmail = async (req, res) => {
             avatar: [],
         });
 
+        const verifyUsage = await checkAndConsumeUsage({
+            userId: newUser._id,
+            action: 'verify_email',
+        });
+
         const rawToken = await issueAuthToken({
             userId: newUser._id,
             purpose: 'verify_email',
@@ -188,6 +202,7 @@ const signupWithEmail = async (req, res) => {
         try {
             await sendVerificationEmail({ to: email, name: displayName, verifyUrl });
         } catch (emailError) {
+            await refundUsage(verifyUsage.eventId);
             console.error('Verification email error on signup:', emailError.message);
             return res.status(201).json({
                 requiresVerification: true,
@@ -308,6 +323,7 @@ const verifyEmail = async (req, res) => {
 const resendVerificationEmail = async (req, res) => {
     const neutralMessage =
         'If an unverified account exists for that email, a new verification link has been sent.';
+    let usageEventId = null;
 
     try {
         const email = normalizeEmail(req.body?.email);
@@ -323,15 +339,14 @@ const resendVerificationEmail = async (req, res) => {
             return res.status(200).json({ message: neutralMessage });
         }
 
-        const coolingDown = await hasRecentToken({
+        const usage = await checkAndConsumeUsage({
             userId: user._id,
-            purpose: 'verify_email',
+            action: 'verify_email',
         });
-        if (coolingDown) {
-            return res.status(429).json({
-                message: 'Please wait a minute before requesting another verification email.',
-            });
+        if (!usage.allowed) {
+            return sendLimitExceeded(res, usage);
         }
+        usageEventId = usage.eventId;
 
         const rawToken = await issueAuthToken({
             userId: user._id,
@@ -348,6 +363,7 @@ const resendVerificationEmail = async (req, res) => {
 
         return res.status(200).json({ message: neutralMessage });
     } catch (error) {
+        await refundUsage(usageEventId);
         console.error('Resend verification error:', error.message);
         return res.status(error.statusCode || 500).json({
             message: error.statusCode ? error.message : 'Failed to send verification email.',
@@ -358,6 +374,7 @@ const resendVerificationEmail = async (req, res) => {
 const forgotPassword = async (req, res) => {
     const neutralMessage =
         'If an account exists for that email, a password reset link has been sent.';
+    let usageEventId = null;
 
     try {
         const email = normalizeEmail(req.body?.email);
@@ -373,15 +390,14 @@ const forgotPassword = async (req, res) => {
             return res.status(200).json({ message: neutralMessage });
         }
 
-        const coolingDown = await hasRecentToken({
+        const usage = await checkAndConsumeUsage({
             userId: user._id,
-            purpose: 'reset_password',
+            action: 'forgot_password',
         });
-        if (coolingDown) {
-            return res.status(429).json({
-                message: 'Please wait a minute before requesting another reset link.',
-            });
+        if (!usage.allowed) {
+            return sendLimitExceeded(res, usage);
         }
+        usageEventId = usage.eventId;
 
         const rawToken = await issueAuthToken({
             userId: user._id,
@@ -398,6 +414,7 @@ const forgotPassword = async (req, res) => {
 
         return res.status(200).json({ message: neutralMessage });
     } catch (error) {
+        await refundUsage(usageEventId);
         console.error('Forgot password error:', error.message);
         return res.status(error.statusCode || 500).json({
             message: error.statusCode ? error.message : 'Failed to send password reset email.',
@@ -409,20 +426,53 @@ const resetPassword = async (req, res) => {
     try {
         const rawToken = typeof req.body?.token === 'string' ? req.body.token : '';
         const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+        const hasConfirmField = req.body?.confirmPassword !== undefined;
+        const confirmPassword =
+            typeof req.body?.confirmPassword === 'string' ? req.body.confirmPassword : '';
 
         if (!rawToken.trim()) {
             return res.status(400).json({ message: 'Reset token is missing.' });
         }
-        if (newPassword.length < MIN_PASSWORD_LENGTH) {
-            return res.status(400).json({
-                message: `New password must be at least ${MIN_PASSWORD_LENGTH} characters long.`,
-            });
-        }
 
-        const userId = await consumeAuthToken({
+        const tokenDoc = await findActiveAuthToken({
             rawToken,
             purpose: 'reset_password',
         });
+        if (!tokenDoc) {
+            return res.status(400).json({
+                message: 'This password reset link is invalid or has expired. Please request a new one.',
+            });
+        }
+
+        if ((tokenDoc.failedAttempts || 0) >= MAX_RESET_FAILED_ATTEMPTS) {
+            await AuthToken.deleteOne({ _id: tokenDoc._id });
+            return res.status(429).json({
+                message: `This password reset link has been invalidated after ${MAX_RESET_FAILED_ATTEMPTS} failed attempts. Please request a new one.`,
+            });
+        }
+
+        let validationError = null;
+        if (newPassword.length < MIN_PASSWORD_LENGTH) {
+            validationError = `New password must be at least ${MIN_PASSWORD_LENGTH} characters long.`;
+        } else if (hasConfirmField && newPassword !== confirmPassword) {
+            validationError = 'Passwords do not match.';
+        }
+
+        if (validationError) {
+            const attempt = await recordFailedTokenAttempt(tokenDoc._id, MAX_RESET_FAILED_ATTEMPTS);
+            if (attempt.locked) {
+                return res.status(429).json({
+                    message: `Too many failed attempts (${MAX_RESET_FAILED_ATTEMPTS}/${MAX_RESET_FAILED_ATTEMPTS}). This password reset link has been invalidated. Please request a new one.`,
+                    remainingAttempts: 0,
+                });
+            }
+            return res.status(400).json({
+                message: `${validationError} (${attempt.remainingAttempts} attempt${attempt.remainingAttempts === 1 ? '' : 's'} remaining for this link.)`,
+                remainingAttempts: attempt.remainingAttempts,
+            });
+        }
+
+        const userId = await consumeAuthTokenById(tokenDoc._id, MAX_RESET_FAILED_ATTEMPTS);
         if (!userId) {
             return res.status(400).json({
                 message: 'This password reset link is invalid or has expired. Please request a new one.',
@@ -503,7 +553,16 @@ const updateProfile = async (req, res) => {
 
 // Allows password users to change their password or OAuth-only users to add password sign-in
 const updatePassword = async (req, res) => {
+    let usageEventId = null;
     try {
+        const limitStatus = await checkUsageLimit({
+            userId: req.user._id,
+            action: 'password_change',
+        });
+        if (!limitStatus.allowed) {
+            return sendLimitExceeded(res, limitStatus);
+        }
+
         const currentPassword =
             typeof req.body.currentPassword === 'string' ? req.body.currentPassword : '';
         const newPassword = typeof req.body.newPassword === 'string' ? req.body.newPassword : '';
@@ -529,6 +588,15 @@ const updatePassword = async (req, res) => {
             }
         }
 
+        const usage = await checkAndConsumeUsage({
+            userId: req.user._id,
+            action: 'password_change',
+        });
+        if (!usage.allowed) {
+            return sendLimitExceeded(res, usage);
+        }
+        usageEventId = usage.eventId;
+
         user.passwordHash = await bcrypt.hash(newPassword, 12);
         user.hasPassword = true;
         await user.save();
@@ -545,6 +613,7 @@ const updatePassword = async (req, res) => {
             user: formatUserResponse(user),
         });
     } catch (error) {
+        await refundUsage(usageEventId);
         console.error('Error updating password:', error);
         return res.status(500).json({ message: 'Failed to update password.' });
     }
@@ -563,7 +632,17 @@ const updateAvatar = async (req, res) => {
     }
 
     let uploaded;
+    let usageEventId = null;
     try {
+        const usage = await checkAndConsumeUsage({
+            userId: req.user._id,
+            action: 'avatar_upload',
+        });
+        if (!usage.allowed) {
+            return sendLimitExceeded(res, usage);
+        }
+        usageEventId = usage.eventId;
+
         uploaded = await uploadImageBuffer(req.file.buffer, {
             folder: 'mindvault/avatars',
             transformation: [
@@ -582,6 +661,7 @@ const updateAvatar = async (req, res) => {
         );
 
         if (!updatedUser) {
+            await refundUsage(usageEventId);
             await deleteCloudinaryImage(uploaded.publicId);
             return res.status(404).json({ message: "User not found." });
         }
@@ -592,6 +672,7 @@ const updateAvatar = async (req, res) => {
 
         return res.status(200).json({ user: formatUserResponse(updatedUser) });
     } catch (error) {
+        await refundUsage(usageEventId);
         if (uploaded?.publicId) {
             await deleteCloudinaryImage(uploaded.publicId);
         }
@@ -624,7 +705,16 @@ const exportUserData = async (req, res) => {
 
 // Privacy control: schedule account for permanent deletion after a 5-day grace period
 const deleteAccount = async (req, res) => {
+    let usageEventId = null;
     try {
+        const limitStatus = await checkUsageLimit({
+            userId: req.user._id,
+            action: 'account_delete',
+        });
+        if (!limitStatus.allowed) {
+            return sendLimitExceeded(res, limitStatus);
+        }
+
         const confirm = typeof req.body?.confirm === 'string' ? req.body.confirm.trim() : '';
         if (confirm !== 'DELETE') {
             return res.status(400).json({ message: 'Please type DELETE to confirm account deletion.' });
@@ -645,6 +735,15 @@ const deleteAccount = async (req, res) => {
                 return res.status(401).json({ message: 'Incorrect password.' });
             }
         }
+
+        const usage = await checkAndConsumeUsage({
+            userId: req.user._id,
+            action: 'account_delete',
+        });
+        if (!usage.allowed) {
+            return sendLimitExceeded(res, usage);
+        }
+        usageEventId = usage.eventId;
 
         const now = new Date();
         const deleteAfter = new Date(now.getTime() + DELETION_GRACE_MS);
@@ -668,6 +767,7 @@ const deleteAccount = async (req, res) => {
             graceDays: DELETION_GRACE_DAYS,
         });
     } catch (error) {
+        await refundUsage(usageEventId);
         console.error('Error scheduling account deletion:', error);
         return res.status(500).json({ message: 'Failed to schedule account deletion.' });
     }
