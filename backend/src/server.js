@@ -53,7 +53,7 @@ app.use(session({
   cookie: {
     secure: process.env.NODE_ENV === 'production', // Use secure cookies in production
     httpOnly: true, // Prevents XSS scripts from reading the cookie
-    sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax' // Adjust sameSite for production
+    sameSite: 'lax' // Protect against CSRF in all environments
   }
 }));
 
@@ -62,7 +62,7 @@ app.use(passport.session());
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
-app.use(rateLimiter);
+app.use(['/api', '/auth'], rateLimiter);
 
 app.use('/api/notes', notesRoutes);
 app.use('/auth', authRoutes);

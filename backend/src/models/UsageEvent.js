@@ -16,6 +16,7 @@ const usageEventSchema = new mongoose.Schema(
         'account_delete',
         'avatar_upload',
         'note_image_upload',
+        'ai_request',
       ],
       required: true,
     },

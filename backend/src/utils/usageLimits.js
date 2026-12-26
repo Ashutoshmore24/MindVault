@@ -1,3 +1,5 @@
+import crypto from 'crypto';
+import mongoose from 'mongoose';
 import UsageEvent from '../models/UsageEvent.js';
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
@@ -44,6 +46,27 @@ export const USAGE_LIMITS = {
     cooldownMs: 0,
     label: 'notes with image attachments',
   },
+  ai_request: {
+    max: 20,
+    windowMs: DAY_MS,
+    cooldownMs: 0,
+    label: 'AI requests',
+  },
+};
+
+const BUCKET_COLLECTION = 'usage_buckets';
+const EVENT_ID_SEPARATOR = '::';
+let bucketIndexReady = false;
+
+const getBucketsCollection = () => {
+  const col = mongoose.connection.collection(BUCKET_COLLECTION);
+  if (!bucketIndexReady) {
+    bucketIndexReady = true;
+    col.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }).catch(() => {
+      bucketIndexReady = false;
+    });
+  }
+  return col;
 };
 
 export const formatWaitTime = (ms) => {
@@ -87,62 +110,127 @@ const evaluateEvents = (events, rule, now = Date.now()) => {
   return { allowed: true, remaining: rule.max - events.length };
 };
 
+const toSortedEvents = (bucketEvents, cutoffMs) =>
+  (Array.isArray(bucketEvents) ? bucketEvents : [])
+    .filter((ev) => ev?.at && new Date(ev.at).getTime() > cutoffMs)
+    .sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime())
+    .map((ev) => ({ createdAt: ev.at }));
+
 export const checkUsageLimit = async ({ userId, action }) => {
   const rule = USAGE_LIMITS[action];
   if (!rule) throw new Error(`Unknown usage limit action: ${action}`);
 
   const now = Date.now();
-  const cutoff = new Date(now - rule.windowMs);
-  const events = await UsageEvent.find({
-    userKey: String(userId),
-    action,
-    createdAt: { $gt: cutoff },
-  })
-    .sort({ createdAt: -1 })
-    .select('createdAt')
-    .lean();
+  const bucketId = `${String(userId)}:${action}`;
+  const doc = await getBucketsCollection().findOne({ _id: bucketId });
+  const events = toSortedEvents(doc?.events, now - rule.windowMs);
 
   return evaluateEvents(events, rule, now);
 };
 
+// Single-document atomic findOneAndUpdate pipeline prevents parallel race conditions
 export const checkAndConsumeUsage = async ({ userId, action }) => {
   const rule = USAGE_LIMITS[action];
   if (!rule) throw new Error(`Unknown usage limit action: ${action}`);
 
-  const now = Date.now();
-  const cutoff = new Date(now - rule.windowMs);
   const userKey = String(userId);
+  const bucketId = `${userKey}:${action}`;
+  const tokenId = crypto.randomUUID();
+  const nowMs = Date.now();
+  const now = new Date(nowMs);
+  const cutoff = new Date(nowMs - rule.windowMs);
+  const cooldownCutoff = new Date(nowMs - rule.cooldownMs);
+  const expiresAt = new Date(nowMs + rule.windowMs);
 
-  const events = await UsageEvent.find({
-    userKey,
-    action,
-    createdAt: { $gt: cutoff },
-  })
-    .sort({ createdAt: -1 })
-    .select('createdAt')
-    .lean();
-
-  const status = evaluateEvents(events, rule, now);
-  if (!status.allowed) {
-    return status;
+  const canAppendConditions = [{ $lt: [{ $size: '$activeEvents' }, rule.max] }];
+  if (rule.cooldownMs > 0) {
+    canAppendConditions.push({
+      $or: [
+        { $eq: [{ $size: '$activeEvents' }, 0] },
+        { $lte: [{ $max: '$activeEvents.at' }, cooldownCutoff] },
+      ],
+    });
   }
 
-  const doc = await UsageEvent.create({
-    userKey,
-    action,
-    expiresAt: new Date(now + rule.windowMs),
-  });
+  const pipeline = [
+    {
+      $set: {
+        userKey,
+        action,
+        activeEvents: {
+          $filter: {
+            input: { $ifNull: ['$events', []] },
+            as: 'ev',
+            cond: { $gt: ['$$ev.at', cutoff] },
+          },
+        },
+      },
+    },
+    {
+      $set: {
+        events: {
+          $cond: {
+            if: { $and: canAppendConditions },
+            then: { $concatArrays: ['$activeEvents', [{ id: tokenId, at: now }]] },
+            else: '$activeEvents',
+          },
+        },
+        expiresAt,
+      },
+    },
+    {
+      $unset: 'activeEvents',
+    },
+  ];
+
+  const col = getBucketsCollection();
+  let result;
+  try {
+    result = await col.findOneAndUpdate({ _id: bucketId }, pipeline, {
+      upsert: true,
+      returnDocument: 'after',
+    });
+  } catch (error) {
+    // Handle concurrent first-time upsert collision on _id by retrying once
+    if (error?.code === 11000) {
+      result = await col.findOneAndUpdate({ _id: bucketId }, pipeline, {
+        upsert: true,
+        returnDocument: 'after',
+      });
+    } else {
+      throw error;
+    }
+  }
+
+  const doc = result?.value ?? result;
+  const activeList = Array.isArray(doc?.events) ? doc.events : [];
+  const consumed = activeList.some((ev) => ev?.id === tokenId);
+
+  if (!consumed) {
+    const sorted = toSortedEvents(activeList, cutoff.getTime());
+    return evaluateEvents(sorted, rule, nowMs);
+  }
 
   return {
     allowed: true,
-    eventId: doc._id,
-    remaining: Math.max(0, status.remaining - 1),
+    eventId: `${bucketId}${EVENT_ID_SEPARATOR}${tokenId}`,
+    remaining: Math.max(0, rule.max - activeList.length),
   };
 };
 
 export const refundUsage = async (eventId) => {
   if (!eventId) return;
   try {
+    if (typeof eventId === 'string' && eventId.includes(EVENT_ID_SEPARATOR)) {
+      const splitIdx = eventId.lastIndexOf(EVENT_ID_SEPARATOR);
+      const bucketId = eventId.slice(0, splitIdx);
+      const tokenId = eventId.slice(splitIdx + EVENT_ID_SEPARATOR.length);
+      await getBucketsCollection().updateOne(
+        { _id: bucketId },
+        { $pull: { events: { id: tokenId } } }
+      );
+      return;
+    }
     await UsageEvent.deleteOne({ _id: eventId });
   } catch (error) {
     console.warn('Could not refund usage event:', error.message);
