@@ -3,8 +3,10 @@ import { Link, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import {
   AlertTriangleIcon,
+  ArchiveIcon,
   ArrowLeftIcon,
   ArrowRightIcon,
+  BadgeCheckIcon,
   CalendarIcon,
   CameraIcon,
   ChevronDownIcon,
@@ -57,6 +59,7 @@ const PROVIDER_LABELS = {
 
 export default function ProfilePage({ user, setUser }) {
   const [notes, setNotes] = useState([]);
+  const [archivedCount, setArchivedCount] = useState(0);
   const [trashCount, setTrashCount] = useState(0);
   const [notesLoading, setNotesLoading] = useState(true);
   const [notesError, setNotesError] = useState(null);
@@ -93,11 +96,13 @@ export default function ProfilePage({ user, setUser }) {
   useEffect(() => {
     const fetchVaultData = async () => {
       try {
-        const [activeRes, trashRes] = await Promise.all([
+        const [activeRes, archivedRes, trashRes] = await Promise.all([
           api.get("/api/notes"),
+          api.get("/api/notes/archived"),
           api.get("/api/notes/trash"),
         ]);
         setNotes(Array.isArray(activeRes.data) ? activeRes.data : []);
+        setArchivedCount(Array.isArray(archivedRes.data) ? archivedRes.data.length : 0);
         setTrashCount(Array.isArray(trashRes.data) ? trashRes.data.length : 0);
         setNotesError(null);
       } catch (error) {
@@ -115,7 +120,7 @@ export default function ProfilePage({ user, setUser }) {
   }, []);
 
   const overview = useMemo(() => {
-    const totalCreated = notes.length + trashCount;
+    const totalCreated = notes.length + archivedCount + trashCount;
     const summarizedCount = notes.filter((note) => Boolean(note.summary)).length;
     const lastModifiedNote = notes.reduce((latest, note) => {
       if (!latest) return note;
@@ -129,7 +134,7 @@ export default function ProfilePage({ user, setUser }) {
       summarizedCount,
       lastModifiedNote,
     };
-  }, [notes, trashCount]);
+  }, [notes, archivedCount, trashCount]);
 
   const memberSince = user?.createdAt ? formatDate(new Date(user.createdAt)) : null;
 
@@ -290,18 +295,32 @@ export default function ProfilePage({ user, setUser }) {
               <ArrowLeftIcon className="w-4 h-4" />
               Back to Notes
             </Link>
-            <Link
-              to="/trash"
-              className="inline-flex items-center gap-2 h-9 px-3.5 text-sm font-medium transition-colors border rounded-xl border-base-content/15 bg-base-100/75 hover:bg-base-200 text-base-content"
-            >
-              <Trash2Icon className="w-4 h-4 text-error" />
-              Recycle Bin
-              {trashCount > 0 && (
-                <span className="px-1.5 py-0.5 text-xs font-semibold rounded-full bg-error/15 text-error">
-                  {trashCount}
-                </span>
-              )}
-            </Link>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                to="/archive"
+                className="inline-flex items-center gap-2 h-9 px-3.5 text-sm font-medium transition-colors border rounded-xl border-base-content/15 bg-base-100/75 hover:bg-base-200 text-base-content"
+              >
+                <ArchiveIcon className="w-4 h-4 text-indigo-400" />
+                Archive
+                {archivedCount > 0 && (
+                  <span className="px-1.5 py-0.5 text-xs font-semibold rounded-full bg-indigo-500/15 text-indigo-400">
+                    {archivedCount}
+                  </span>
+                )}
+              </Link>
+              <Link
+                to="/trash"
+                className="inline-flex items-center gap-2 h-9 px-3.5 text-sm font-medium transition-colors border rounded-xl border-base-content/15 bg-base-100/75 hover:bg-base-200 text-base-content"
+              >
+                <Trash2Icon className="w-4 h-4 text-error" />
+                Recycle Bin
+                {trashCount > 0 && (
+                  <span className="px-1.5 py-0.5 text-xs font-semibold rounded-full bg-error/15 text-error">
+                    {trashCount}
+                  </span>
+                )}
+              </Link>
+            </div>
           </div>
 
           {/* Profile Identity Card */}
@@ -390,9 +409,18 @@ export default function ProfilePage({ user, setUser }) {
                   </div>
 
                   <div className="flex flex-col gap-2 text-sm text-base-content/70">
-                    <div className="flex items-center justify-center gap-2 sm:justify-start">
+                    <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
                       <MailIcon className="w-4 h-4 text-emerald-500" />
                       <span className="truncate">{email || "No email provided"}</span>
+                      {user?.isEmailVerified && email && (
+                        <span
+                          className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold border rounded-full border-emerald-500/30 bg-emerald-500/10 text-emerald-500"
+                          title="Email address verified"
+                        >
+                          <BadgeCheckIcon className="w-3.5 h-3.5" />
+                          Verified
+                        </span>
+                      )}
                     </div>
 
                     {user?.id && (
@@ -524,8 +552,14 @@ export default function ProfilePage({ user, setUser }) {
                     {overview.totalCreated}
                   </p>
                   <p className="mt-1 text-xs text-base-content/55">
-                    {trashCount > 0
-                      ? `${notes.length} active · ${trashCount} in Recycle Bin`
+                    {archivedCount > 0 || trashCount > 0
+                      ? [
+                          `${notes.length} active`,
+                          archivedCount > 0 ? `${archivedCount} archived` : null,
+                          trashCount > 0 ? `${trashCount} in Bin` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")
                       : "All notes active in your vault"}
                   </p>
                 </div>

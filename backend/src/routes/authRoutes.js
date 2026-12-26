@@ -5,6 +5,10 @@ import {
   oauthCallback,
   signupWithEmail,
   loginWithEmail,
+  verifyEmail,
+  resendVerificationEmail,
+  forgotPassword,
+  resetPassword,
   getProfile,
   updateProfile,
   updatePassword,
@@ -15,6 +19,7 @@ import {
 } from '../controllers/auth.controller.js';
 import { isGitHubAuthConfigured, isGoogleAuthConfigured } from '../auth/google.js';
 import { ensureAuthenticated } from '../middleware/auth.js';
+import authRateLimiter from '../middleware/authRateLimiter.js';
 import { uploadSingleImage } from '../middleware/upload.js';
 
 const router = express.Router();
@@ -27,9 +32,13 @@ const getClientLoginUrl = (errorCode) => {
 // Auth provider availability
 router.get('/providers', getProviders);
 
-// Email + Password auth
-router.post('/signup', signupWithEmail);
-router.post('/login', loginWithEmail);
+// Email + Password auth (protected with strict per-IP auth rate limiter)
+router.post('/signup', authRateLimiter, signupWithEmail);
+router.post('/login', authRateLimiter, loginWithEmail);
+router.post('/verify-email', authRateLimiter, verifyEmail);
+router.post('/resend-verification', authRateLimiter, resendVerificationEmail);
+router.post('/forgot-password', authRateLimiter, forgotPassword);
+router.post('/reset-password', authRateLimiter, resetPassword);
 
 // Google OAuth
 router.get('/google', (req, res, next) => {

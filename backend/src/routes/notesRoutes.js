@@ -1,12 +1,14 @@
 import express from 'express';
 import {
   getAllNotes,
+  getArchivedNotes,
   getTrashNotes,
   searchNotes,
   reindexUserNotes,
   getNoteById,
   createNote,
   updateNote,
+  toggleArchiveNote,
   togglePinNote,
   summarizeNote,
   fixGrammar,
@@ -31,6 +33,7 @@ router.use((req, res, next) => {
 
 router.get('/', getAllNotes);
 router.get('/search', searchNotes);
+router.get('/archived', getArchivedNotes);
 router.get('/trash', getTrashNotes);
 router.delete('/trash/empty', emptyTrash);
 router.post('/reindex', reindexUserNotes);
@@ -41,6 +44,7 @@ router.post('/transcribe', uploadSingleAudio('audio'), transcribeVoiceNote);
 router.get('/:id', getNoteById);
 router.post('/', uploadMultipleImages('images', 5), createNote);
 router.put('/:id', uploadMultipleImages('images', 5), updateNote);
+router.patch('/:id/archive', toggleArchiveNote);
 router.patch('/:id/pin', togglePinNote);
 router.post('/:id/restore', restoreNote);
 router.post('/:id/summarize', summarizeNote);

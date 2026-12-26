@@ -66,18 +66,76 @@ const parseRemovePublicIds = (rawValue) => {
 const activeFilter = (userId) => ({
     user: userId,
     isDeleted: { $ne: true },
+    isArchived: { $ne: true },
 });
+
+const DEFAULT_NOTES_LIMIT = 9;
+const MAX_NOTES_LIMIT = 50;
 
 async function getAllNotes(req, res) {
     try {
-        const notes = await Note.find(activeFilter(req.user._id)).sort({
-            isPinned: -1,
-            createdAt: -1,
+        const filter = activeFilter(req.user._id);
+        if (req.query.filter === 'summarized') {
+            filter.summary = { $exists: true, $nin: ['', null] };
+        }
+
+        const wantsPagination = req.query.page !== undefined || req.query.limit !== undefined;
+        const sortOrder = { isPinned: -1, createdAt: -1, _id: -1 };
+
+        // Keep plain array response when no pagination params are passed (e.g. ProfilePage overview)
+        if (!wantsPagination) {
+            const notes = await Note.find(filter).sort(sortOrder);
+            return res.status(200).json(notes);
+        }
+
+        const parsedPage = Number.parseInt(req.query.page, 10);
+        const parsedLimit = Number.parseInt(req.query.limit, 10);
+        const page = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+        const limit =
+            Number.isFinite(parsedLimit) && parsedLimit > 0
+                ? Math.min(parsedLimit, MAX_NOTES_LIMIT)
+                : DEFAULT_NOTES_LIMIT;
+
+        const [notes, total, pinnedCount] = await Promise.all([
+            Note.find(filter)
+                .sort(sortOrder)
+                .skip((page - 1) * limit)
+                .limit(limit),
+            Note.countDocuments(filter),
+            Note.countDocuments({ ...filter, isPinned: true }),
+        ]);
+
+        const totalPages = Math.max(1, Math.ceil(total / limit));
+        const hasMore = page < totalPages;
+
+        return res.status(200).json({
+            notes,
+            pagination: {
+                page,
+                limit,
+                total,
+                pinnedCount,
+                totalPages,
+                hasMore,
+            },
         });
-        res.status(200).json(notes);
     } catch (error) {
         console.error("Error fetching notes:", error);
-        res.status(500).json({ message: "Internal Server Error in Fetching Notes" });
+        return res.status(500).json({ message: "Internal Server Error in Fetching Notes" });
+    }
+}
+
+async function getArchivedNotes(req, res) {
+    try {
+        const notes = await Note.find({
+            user: req.user._id,
+            isDeleted: { $ne: true },
+            isArchived: true,
+        }).sort({ archivedAt: -1, updatedAt: -1 });
+        res.status(200).json(notes);
+    } catch (error) {
+        console.error("Error fetching archived notes:", error);
+        res.status(500).json({ message: "Internal Server Error in Fetching Archived Notes" });
     }
 }
 
@@ -327,6 +385,43 @@ async function updateNote(req, res) {
     }
 }
 
+async function toggleArchiveNote(req, res) {
+    try {
+        const note = await Note.findOne({
+            _id: req.params.id,
+            user: req.user._id,
+            isDeleted: { $ne: true },
+        });
+        if (!note) {
+            return res.status(404).json({ message: "Note not found" });
+        }
+
+        const nextArchived =
+            typeof req.body?.isArchived === 'boolean' ? req.body.isArchived : !note.isArchived;
+
+        note.isArchived = nextArchived;
+        note.archivedAt = nextArchived ? new Date() : null;
+        if (nextArchived) {
+            note.isPinned = false;
+        }
+        const updatedNote = await note.save();
+
+        if (nextArchived) {
+            await removeNoteFromIndex(updatedNote._id);
+        } else {
+            await indexNote(updatedNote);
+        }
+
+        return res.status(200).json({
+            note: updatedNote,
+            message: nextArchived ? "Note archived." : "Note unarchived.",
+        });
+    } catch (error) {
+        console.error("Error toggling archive:", error);
+        return res.status(500).json({ message: "Failed to update archive status." });
+    }
+}
+
 async function togglePinNote(req, res) {
     try {
         const note = await Note.findOne({ _id: req.params.id, ...activeFilter(req.user._id) });
@@ -476,6 +571,8 @@ async function deleteNote(req, res) {
         note.isDeleted = true;
         note.deletedAt = new Date();
         note.isPinned = false;
+        note.isArchived = false;
+        note.archivedAt = null;
         await note.save();
 
         await removeNoteFromIndex(note._id);
@@ -573,12 +670,14 @@ async function emptyTrash(req, res) {
 
 export {
     getAllNotes,
+    getArchivedNotes,
     getTrashNotes,
     searchNotes,
     reindexUserNotes,
     getNoteById,
     createNote,
     updateNote,
+    toggleArchiveNote,
     togglePinNote,
     summarizeNote,
     fixGrammar,

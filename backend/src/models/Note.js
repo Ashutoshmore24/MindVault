@@ -28,6 +28,14 @@ const noteSchema = new mongoose.Schema({
         type: Boolean,
         default: false
     },
+    isArchived: {
+        type: Boolean,
+        default: false
+    },
+    archivedAt: {
+        type: Date,
+        default: null
+    },
     isDeleted: {
         type: Boolean,
         default: false
@@ -48,7 +56,7 @@ const noteSchema = new mongoose.Schema({
     { timestamps: true }
 );
 
-noteSchema.index({ user: 1, isDeleted: 1, isPinned: -1, createdAt: -1 });
+noteSchema.index({ user: 1, isDeleted: 1, isArchived: 1, isPinned: -1, createdAt: -1 });
 
 const Note = mongoose.model("Note", noteSchema);
 

@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import {
+  CheckCircle2Icon,
   EyeIcon,
   EyeOffIcon,
   LoaderIcon,
   LockIcon,
   MailIcon,
   MoonIcon,
+  RefreshCwIcon,
   SunIcon,
   UserIcon,
 } from "lucide-react";
@@ -35,11 +37,16 @@ export default function LoginPage({ setUser }) {
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [verificationPendingEmail, setVerificationPendingEmail] = useState("");
+  const [verificationNotice, setVerificationNotice] = useState("");
+  const [resendingVerification, setResendingVerification] = useState(false);
   const [providers, setProviders] = useState({ google: true, github: true, local: true });
 
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const oauthError = searchParams.get("error");
+  const verifiedParam = searchParams.get("verified") === "1";
+  const resetParam = searchParams.get("reset") === "1";
   const deletionScheduled = searchParams.get("deletionScheduled");
   const deletionDateText = deletionScheduled
     ? new Date(deletionScheduled).toLocaleDateString("en-US", {
@@ -67,6 +74,7 @@ export default function LoginPage({ setUser }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMessage("");
+    setVerificationNotice("");
 
     const trimmedEmail = email.trim();
     if (mode === "signup" && name.trim().length < 2) {
@@ -91,29 +99,76 @@ export default function LoginPage({ setUser }) {
           : { email: trimmedEmail, password };
 
       const res = await api.post(endpoint, payload);
+
+      // Strict email verification policy: signup returns 201 without creating a session
+      if (res.data?.requiresVerification) {
+        const targetEmail = res.data.email || trimmedEmail;
+        setVerificationPendingEmail(targetEmail);
+        setVerificationNotice(
+          res.data.message ||
+            "Account created! Please check your inbox and verify your email before signing in."
+        );
+        setPassword("");
+        setMode("login");
+        if (res.data.emailSent === false) {
+          toast.error("Account created, but verification email could not be sent.");
+        } else {
+          toast.success("Verification email sent! Check your inbox.");
+        }
+        return;
+      }
+
       setUser(res.data.user);
       sessionStorage.setItem("logged-in-toast", "true");
       if (res.data.deletionCancelled) {
         toast.success("Welcome back! Your scheduled account deletion has been cancelled.");
       } else {
-        toast.success(
-          mode === "signup"
-            ? `Welcome to MindVault, ${res.data.user.name}!`
-            : `Welcome back, ${res.data.user.name}!`
-        );
+        toast.success(`Welcome back, ${res.data.user.name}!`);
       }
       navigate("/");
     } catch (error) {
-      const msg = error.response?.data?.message || "Authentication failed. Please try again.";
+      const data = error.response?.data;
+      if (error.response?.status === 403 && data?.requiresVerification) {
+        setVerificationPendingEmail(data.email || trimmedEmail);
+      } else {
+        setVerificationPendingEmail("");
+      }
+      const msg = data?.message || "Authentication failed. Please try again.";
       setErrorMessage(msg);
     } finally {
       setSubmitting(false);
     }
   };
 
+  const handleResendVerification = async () => {
+    const targetEmail = (verificationPendingEmail || email).trim();
+    if (!targetEmail) {
+      setErrorMessage("Please enter your email address first.");
+      return;
+    }
+
+    setResendingVerification(true);
+    setErrorMessage("");
+    try {
+      const res = await api.post("/auth/resend-verification", { email: targetEmail });
+      setVerificationNotice(
+        res.data?.message ||
+          "If an unverified account exists for that email, a new verification link has been sent."
+      );
+      toast.success("Verification email sent!");
+    } catch (error) {
+      setErrorMessage(
+        error.response?.data?.message || "Failed to resend verification email. Please try again."
+      );
+    } finally {
+      setResendingVerification(false);
+    }
+  };
+
   const switchMode = (nextMode) => {
     setMode(nextMode);
     setErrorMessage("");
+    setVerificationNotice("");
   };
 
   return (
@@ -265,15 +320,76 @@ export default function LoginPage({ setUser }) {
               </div>
             )}
 
+            {/* Email Verified / Password Reset Success Banner */}
+            {(verifiedParam || resetParam) && !displayedError && !verificationNotice && (
+              <div
+                role="status"
+                className={`flex items-start gap-2.5 p-3 text-xs leading-relaxed border rounded-xl border-emerald-500/30 bg-emerald-500/10 mv-slide-down ${
+                  isDark ? "text-emerald-300" : "text-emerald-800"
+                }`}
+              >
+                <CheckCircle2Icon className="flex-shrink-0 w-4 h-4 mt-0.5 text-emerald-500" />
+                <span>
+                  {resetParam
+                    ? "Password reset successfully! Sign in with your new password."
+                    : "Email verified successfully! You can now sign in to MindVault."}
+                </span>
+              </div>
+            )}
+
+            {/* Verification Pending Banner */}
+            {verificationNotice && (
+              <div
+                role="status"
+                className={`p-3.5 space-y-2.5 text-xs leading-relaxed border rounded-xl border-indigo-500/30 bg-indigo-500/10 mv-slide-down ${
+                  isDark ? "text-indigo-200" : "text-indigo-900"
+                }`}
+              >
+                <p>{verificationNotice}</p>
+                {verificationPendingEmail && (
+                  <button
+                    type="button"
+                    onClick={handleResendVerification}
+                    disabled={resendingVerification}
+                    className="inline-flex items-center gap-1.5 font-semibold text-violet-500 hover:text-violet-400 hover:underline disabled:opacity-60"
+                  >
+                    {resendingVerification ? (
+                      <LoaderIcon className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <RefreshCwIcon className="w-3.5 h-3.5" />
+                    )}
+                    Resend verification email
+                  </button>
+                )}
+              </div>
+            )}
+
             {/* Error Alert */}
             {displayedError && (
               <div
                 role="alert"
-                className={`p-3 text-xs font-medium border rounded-xl border-rose-500/30 bg-rose-500/10 mv-slide-down ${
+                className={`p-3 space-y-2 text-xs font-medium border rounded-xl border-rose-500/30 bg-rose-500/10 mv-slide-down ${
                   isDark ? "text-rose-300" : "text-rose-700"
                 }`}
               >
-                {displayedError}
+                <p>{displayedError}</p>
+                {verificationPendingEmail && !verificationNotice && (
+                  <button
+                    type="button"
+                    onClick={handleResendVerification}
+                    disabled={resendingVerification}
+                    className={`inline-flex items-center gap-1.5 font-semibold underline disabled:opacity-60 ${
+                      isDark ? "text-rose-200 hover:text-white" : "text-rose-800 hover:text-rose-950"
+                    }`}
+                  >
+                    {resendingVerification ? (
+                      <LoaderIcon className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <RefreshCwIcon className="w-3.5 h-3.5" />
+                    )}
+                    Resend verification email
+                  </button>
+                )}
               </div>
             )}
 
@@ -351,6 +467,21 @@ export default function LoginPage({ setUser }) {
                   )}
                 </button>
               </label>
+
+              {mode === "login" && (
+                <div className="flex justify-end -mt-1">
+                  <Link
+                    to="/forgot-password"
+                    className={`text-xs font-medium transition-colors ${
+                      isDark
+                        ? "text-violet-400 hover:text-violet-300"
+                        : "text-violet-600 hover:text-violet-700"
+                    }`}
+                  >
+                    Forgot password?
+                  </Link>
+                </div>
+              )}
 
               <button
                 type="submit"

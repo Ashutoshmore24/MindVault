@@ -19,15 +19,30 @@ const normalizeEmail = (value) =>
 
 const findOrLinkOAuthUser = async ({ providerField, providerId, displayName, email, avatar }) => {
   let user = await User.findOne({ [providerField]: providerId });
-  if (user) return user;
+  if (user) {
+    if (!user.isEmailVerified) {
+      user.isEmailVerified = true;
+      user.emailVerifiedAt = new Date();
+      await user.save();
+    }
+    return user;
+  }
 
   const normalized = normalizeEmail(email);
   if (normalized) {
     user = await User.findOne({
       $or: [{ primaryEmail: normalized }, { email: normalized }],
-    });
+    }).select('+passwordHash');
     if (user) {
+      // Prevent pre-hijacking: if an attacker registered this email with an unverified
+      // password before the real owner signed in via verified OAuth, clear that password.
+      if (!user.isEmailVerified && user.hasPassword) {
+        user.passwordHash = undefined;
+        user.hasPassword = false;
+      }
       user[providerField] = providerId;
+      user.isEmailVerified = true;
+      if (!user.emailVerifiedAt) user.emailVerifiedAt = new Date();
       if (!user.primaryEmail) user.primaryEmail = normalized;
       if ((!user.avatar || user.avatar.every((a) => !a)) && avatar) {
         user.avatar = [avatar];
@@ -42,6 +57,8 @@ const findOrLinkOAuthUser = async ({ providerField, providerId, displayName, ema
     displayName: (displayName || 'MindVault User').trim(),
     email: normalized ? [normalized] : [],
     avatar: avatar ? [avatar] : [],
+    isEmailVerified: true,
+    emailVerifiedAt: new Date(),
   };
   if (normalized) {
     newUserData.primaryEmail = normalized;

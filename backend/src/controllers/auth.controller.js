@@ -1,24 +1,46 @@
 import bcrypt from 'bcryptjs';
+import mongoose from 'mongoose';
 import passport from 'passport';
 import User from '../models/User.js';
 import Note from '../models/Note.js';
+import AuthToken from '../models/AuthToken.js';
 import {
     deleteCloudinaryImage,
     isCloudinaryConfigured,
     uploadImageBuffer,
 } from '../config/cloudinary.js';
+import {
+    sendDeletionCancelledEmail,
+    sendDeletionScheduledEmail,
+    sendPasswordChangedEmail,
+    sendPasswordResetEmail,
+    sendVerificationEmail,
+} from '../config/email.js';
 import { isGitHubAuthConfigured, isGoogleAuthConfigured } from '../auth/google.js';
 import {
     DELETION_GRACE_DAYS,
     DELETION_GRACE_MS,
     handlePendingDeletionOnLogin,
 } from '../utils/accountCleanup.js';
+import {
+    RESET_PASSWORD_TTL_MS,
+    VERIFY_EMAIL_TTL_MS,
+    consumeAuthToken,
+    hasRecentToken,
+    issueAuthToken,
+} from '../utils/authTokens.js';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_PASSWORD_LENGTH = 8;
 
 const normalizeEmail = (value) =>
     typeof value === 'string' ? value.trim().toLowerCase() : '';
+
+const getClientBaseUrl = () =>
+    process.env.CLIENT_URL ? process.env.CLIENT_URL.replace(/\/$/, '') : 'http://localhost:5173';
+
+const getPrimaryEmail = (user) =>
+    user.primaryEmail || (Array.isArray(user.email) ? user.email[0] : user.email) || '';
 
 const formatUserResponse = (user) => {
     const providers = [];
@@ -29,10 +51,11 @@ const formatUserResponse = (user) => {
     return {
         id: user._id,
         name: user.displayName,
-        email: user.primaryEmail || (Array.isArray(user.email) ? user.email[0] : user.email) || '',
+        email: getPrimaryEmail(user),
         avatar: user.avatar,
         createdAt: user.createdAt,
         hasPassword: Boolean(user.hasPassword),
+        isEmailVerified: Boolean(user.isEmailVerified),
         providers,
     };
 };
@@ -60,6 +83,17 @@ const destroySession = (req, res) =>
         });
     });
 
+const revokeUserSessions = async (userId) => {
+    try {
+        const sessionsCol = mongoose.connection.collection('sessions');
+        await sessionsCol.deleteMany({
+            session: { $regex: userId.toString() },
+        });
+    } catch (error) {
+        console.warn('Could not revoke user sessions:', error.message);
+    }
+};
+
 const getProviders = (_req, res) => {
     res.status(200).json({
         google: isGoogleAuthConfigured(),
@@ -81,12 +115,23 @@ const oauthCallback = async (req, res) => {
             return res.redirect(`${baseClientUrl}/login?error=account_deleted`);
         }
 
+        if (cancelled) {
+            const email = getPrimaryEmail(req.user);
+            if (email) {
+                sendDeletionCancelledEmail({ to: email, name: req.user.displayName }).catch((err) =>
+                    console.warn('Deletion cancellation email skipped:', err.message)
+                );
+            }
+        }
+
         return req.session.save((err) => {
             if (err) {
                 console.error("Session save error:", err);
                 return res.redirect(`${baseClientUrl}/login?error=session_failed`);
             }
-            const target = cancelled ? `${baseClientUrl || ''}/?notice=deletion_cancelled` : (baseClientUrl || '/');
+            const target = cancelled
+                ? `${baseClientUrl || ''}/?notice=deletion_cancelled`
+                : (baseClientUrl || '/');
             return res.redirect(target);
         });
     } catch (error) {
@@ -129,11 +174,37 @@ const signupWithEmail = async (req, res) => {
             email: [email],
             passwordHash,
             hasPassword: true,
+            isEmailVerified: false,
             avatar: [],
         });
 
-        await establishSession(req, newUser);
-        return res.status(201).json({ user: formatUserResponse(newUser) });
+        const rawToken = await issueAuthToken({
+            userId: newUser._id,
+            purpose: 'verify_email',
+            ttlMs: VERIFY_EMAIL_TTL_MS,
+        });
+        const verifyUrl = `${getClientBaseUrl()}/verify-email?token=${encodeURIComponent(rawToken)}`;
+
+        try {
+            await sendVerificationEmail({ to: email, name: displayName, verifyUrl });
+        } catch (emailError) {
+            console.error('Verification email error on signup:', emailError.message);
+            return res.status(201).json({
+                requiresVerification: true,
+                email,
+                emailSent: false,
+                message:
+                    'Account created, but we could not send the verification email yet. Please click "Resend verification email" after email delivery is configured.',
+            });
+        }
+
+        return res.status(201).json({
+            requiresVerification: true,
+            email,
+            emailSent: true,
+            message:
+                'Account created! Please check your inbox and verify your email before signing in.',
+        });
     } catch (error) {
         if (error.code === 11000) {
             return res.status(409).json({
@@ -154,12 +225,30 @@ const loginWithEmail = (req, res, next) => {
             });
         }
 
+        // Strict policy: block email/password sign-in until email verification is completed
+        if (!user.isEmailVerified) {
+            return res.status(403).json({
+                requiresVerification: true,
+                email: getPrimaryEmail(user),
+                message: 'Please verify your email address before signing in. Check your inbox for the verification link.',
+            });
+        }
+
         try {
             const { cancelled, expired } = await handlePendingDeletionOnLogin(user);
             if (expired) {
                 return res.status(410).json({
                     message: 'This account has been permanently deleted after the 5-day grace period.',
                 });
+            }
+
+            if (cancelled) {
+                const email = getPrimaryEmail(user);
+                if (email) {
+                    sendDeletionCancelledEmail({ to: email, name: user.displayName }).catch((mailErr) =>
+                        console.warn('Deletion cancellation email skipped:', mailErr.message)
+                    );
+                }
             }
 
             await establishSession(req, user);
@@ -172,6 +261,206 @@ const loginWithEmail = (req, res, next) => {
             return res.status(500).json({ message: 'Failed to start session.' });
         }
     })(req, res, next);
+};
+
+const verifyEmail = async (req, res) => {
+    try {
+        const rawToken =
+            typeof req.body?.token === 'string'
+                ? req.body.token
+                : typeof req.query?.token === 'string'
+                  ? req.query.token
+                  : '';
+
+        if (!rawToken.trim()) {
+            return res.status(400).json({ message: 'Verification token is missing.' });
+        }
+
+        const userId = await consumeAuthToken({
+            rawToken,
+            purpose: 'verify_email',
+        });
+        if (!userId) {
+            return res.status(400).json({
+                message: 'This verification link is invalid or has expired. Please request a new one.',
+            });
+        }
+
+        const user = await User.findByIdAndUpdate(
+            userId,
+            { isEmailVerified: true, emailVerifiedAt: new Date() },
+            { returnDocument: 'after' }
+        );
+        if (!user) {
+            return res.status(404).json({ message: 'Account not found.' });
+        }
+
+        return res.status(200).json({
+            verified: true,
+            message: 'Email verified successfully! You can now sign in to MindVault.',
+        });
+    } catch (error) {
+        console.error('Email verification error:', error);
+        return res.status(500).json({ message: 'Failed to verify email.' });
+    }
+};
+
+const resendVerificationEmail = async (req, res) => {
+    const neutralMessage =
+        'If an unverified account exists for that email, a new verification link has been sent.';
+
+    try {
+        const email = normalizeEmail(req.body?.email);
+        if (!EMAIL_REGEX.test(email)) {
+            return res.status(400).json({ message: 'Please enter a valid email address.' });
+        }
+
+        const user = await User.findOne({
+            $or: [{ primaryEmail: email }, { email }],
+        });
+
+        if (!user || user.isEmailVerified) {
+            return res.status(200).json({ message: neutralMessage });
+        }
+
+        const coolingDown = await hasRecentToken({
+            userId: user._id,
+            purpose: 'verify_email',
+        });
+        if (coolingDown) {
+            return res.status(429).json({
+                message: 'Please wait a minute before requesting another verification email.',
+            });
+        }
+
+        const rawToken = await issueAuthToken({
+            userId: user._id,
+            purpose: 'verify_email',
+            ttlMs: VERIFY_EMAIL_TTL_MS,
+        });
+        const verifyUrl = `${getClientBaseUrl()}/verify-email?token=${encodeURIComponent(rawToken)}`;
+
+        await sendVerificationEmail({
+            to: getPrimaryEmail(user) || email,
+            name: user.displayName,
+            verifyUrl,
+        });
+
+        return res.status(200).json({ message: neutralMessage });
+    } catch (error) {
+        console.error('Resend verification error:', error.message);
+        return res.status(error.statusCode || 500).json({
+            message: error.statusCode ? error.message : 'Failed to send verification email.',
+        });
+    }
+};
+
+const forgotPassword = async (req, res) => {
+    const neutralMessage =
+        'If an account exists for that email, a password reset link has been sent.';
+
+    try {
+        const email = normalizeEmail(req.body?.email);
+        if (!EMAIL_REGEX.test(email)) {
+            return res.status(400).json({ message: 'Please enter a valid email address.' });
+        }
+
+        const user = await User.findOne({
+            $or: [{ primaryEmail: email }, { email }],
+        });
+
+        if (!user) {
+            return res.status(200).json({ message: neutralMessage });
+        }
+
+        const coolingDown = await hasRecentToken({
+            userId: user._id,
+            purpose: 'reset_password',
+        });
+        if (coolingDown) {
+            return res.status(429).json({
+                message: 'Please wait a minute before requesting another reset link.',
+            });
+        }
+
+        const rawToken = await issueAuthToken({
+            userId: user._id,
+            purpose: 'reset_password',
+            ttlMs: RESET_PASSWORD_TTL_MS,
+        });
+        const resetUrl = `${getClientBaseUrl()}/reset-password?token=${encodeURIComponent(rawToken)}`;
+
+        await sendPasswordResetEmail({
+            to: getPrimaryEmail(user) || email,
+            name: user.displayName,
+            resetUrl,
+        });
+
+        return res.status(200).json({ message: neutralMessage });
+    } catch (error) {
+        console.error('Forgot password error:', error.message);
+        return res.status(error.statusCode || 500).json({
+            message: error.statusCode ? error.message : 'Failed to send password reset email.',
+        });
+    }
+};
+
+const resetPassword = async (req, res) => {
+    try {
+        const rawToken = typeof req.body?.token === 'string' ? req.body.token : '';
+        const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+
+        if (!rawToken.trim()) {
+            return res.status(400).json({ message: 'Reset token is missing.' });
+        }
+        if (newPassword.length < MIN_PASSWORD_LENGTH) {
+            return res.status(400).json({
+                message: `New password must be at least ${MIN_PASSWORD_LENGTH} characters long.`,
+            });
+        }
+
+        const userId = await consumeAuthToken({
+            rawToken,
+            purpose: 'reset_password',
+        });
+        if (!userId) {
+            return res.status(400).json({
+                message: 'This password reset link is invalid or has expired. Please request a new one.',
+            });
+        }
+
+        const user = await User.findById(userId).select('+passwordHash');
+        if (!user) {
+            return res.status(404).json({ message: 'Account not found.' });
+        }
+
+        user.passwordHash = await bcrypt.hash(newPassword, 12);
+        user.hasPassword = true;
+        // Completing an emailed reset link also proves email ownership
+        if (!user.isEmailVerified) {
+            user.isEmailVerified = true;
+            user.emailVerifiedAt = new Date();
+        }
+        await user.save();
+
+        // Remove any other unused auth tokens and revoke all active sessions for security
+        await AuthToken.deleteMany({ userId: user._id, purpose: 'reset_password' });
+        await revokeUserSessions(user._id);
+
+        const email = getPrimaryEmail(user);
+        if (email) {
+            sendPasswordChangedEmail({ to: email, name: user.displayName }).catch((err) =>
+                console.warn('Password changed alert email skipped:', err.message)
+            );
+        }
+
+        return res.status(200).json({
+            message: 'Password reset successfully! Please sign in with your new password.',
+        });
+    } catch (error) {
+        console.error('Reset password error:', error);
+        return res.status(500).json({ message: 'Failed to reset password.' });
+    }
 };
 
 // Exposes the logged-in user details to React
@@ -243,6 +532,13 @@ const updatePassword = async (req, res) => {
         user.passwordHash = await bcrypt.hash(newPassword, 12);
         user.hasPassword = true;
         await user.save();
+
+        const email = getPrimaryEmail(user);
+        if (email) {
+            sendPasswordChangedEmail({ to: email, name: user.displayName }).catch((err) =>
+                console.warn('Password changed alert email skipped:', err.message)
+            );
+        }
 
         return res.status(200).json({
             message: 'Password updated successfully.',
@@ -357,6 +653,13 @@ const deleteAccount = async (req, res) => {
         user.deleteAfter = deleteAfter;
         await user.save();
 
+        const email = getPrimaryEmail(user);
+        if (email) {
+            sendDeletionScheduledEmail({ to: email, name: user.displayName, deleteAfter }).catch((err) =>
+                console.warn('Deletion scheduled email skipped:', err.message)
+            );
+        }
+
         await destroySession(req, res);
         return res.status(200).json({
             message: `Your account is scheduled for permanent deletion in ${DELETION_GRACE_DAYS} days. Sign back in before then to cancel.`,
@@ -386,6 +689,10 @@ export {
     oauthCallback as googleAuthCallback,
     signupWithEmail,
     loginWithEmail,
+    verifyEmail,
+    resendVerificationEmail,
+    forgotPassword,
+    resetPassword,
     getProfile,
     updateProfile,
     updatePassword,

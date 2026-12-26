@@ -3,6 +3,8 @@ import { useParams, useNavigate, Link } from "react-router-dom";
 import api from "../lib/axios.js";
 import toast from "react-hot-toast";
 import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
   ArrowLeftIcon,
   ImagePlusIcon,
   Loader2Icon,
@@ -37,6 +39,7 @@ export default function NoteDetail() {
   const [suggestingTitle, setSuggestingTitle] = useState(false);
   const [previousDraft, setPreviousDraft] = useState(null);
   const [togglingPin, setTogglingPin] = useState(false);
+  const [togglingArchive, setTogglingArchive] = useState(false);
   const [newImages, setNewImages] = useState([]);
   const [removePublicIds, setRemovePublicIds] = useState([]);
 
@@ -72,6 +75,7 @@ export default function NoteDetail() {
   }, [id]);
 
   const isTrashed = Boolean(note?.isDeleted);
+  const isArchived = Boolean(note?.isArchived) && !isTrashed;
 
   const keptAttachments = (note?.attachments || []).filter(
     (att) => !removePublicIds.includes(att.publicId)
@@ -128,7 +132,7 @@ export default function NoteDetail() {
   };
 
   const handleTogglePin = async () => {
-    if (!note || isTrashed) return;
+    if (!note || isTrashed || isArchived) return;
     setTogglingPin(true);
     try {
       const res = await api.patch(`/api/notes/${id}/pin`);
@@ -141,6 +145,29 @@ export default function NoteDetail() {
       toast.error("Failed to update pin status");
     } finally {
       setTogglingPin(false);
+    }
+  };
+
+  const handleToggleArchive = async () => {
+    if (!note || isTrashed) return;
+    const nextArchived = !isArchived;
+    setTogglingArchive(true);
+    try {
+      const res = await api.patch(`/api/notes/${id}/archive`, { isArchived: nextArchived });
+      const updated = res.data?.note;
+      if (updated) {
+        setNote((prev) => ({
+          ...prev,
+          isArchived: updated.isArchived,
+          archivedAt: updated.archivedAt,
+          isPinned: updated.isPinned,
+        }));
+        toast.success(nextArchived ? "Note archived" : "Note unarchived");
+      }
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Failed to update archive status");
+    } finally {
+      setTogglingArchive(false);
     }
   };
 
@@ -322,12 +349,16 @@ export default function NoteDetail() {
       <header className="sticky top-0 z-10 border-b backdrop-blur-xl bg-base-100/75 border-base-content/10">
         <div className="flex items-center justify-between max-w-4xl gap-2 px-3 mx-auto h-14 sm:h-16 sm:px-6">
           <Link
-            to={isTrashed ? "/trash" : "/"}
+            to={isTrashed ? "/trash" : isArchived ? "/archive" : "/"}
             className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1.5 rounded-btn text-base-content/80 hover:text-primary hover:bg-base-300/50 transition-all duration-200 text-sm font-medium group"
           >
             <ArrowLeftIcon className="w-4 h-4 transition-transform group-hover:-translate-x-0.5" />
             <span className="hidden sm:inline">
-              {isTrashed ? "Back to Recycle Bin" : "Back to Notes"}
+              {isTrashed
+                ? "Back to Recycle Bin"
+                : isArchived
+                  ? "Back to Archive"
+                  : "Back to Notes"}
             </span>
             <span className="inline sm:hidden">Back</span>
           </Link>
@@ -335,17 +366,39 @@ export default function NoteDetail() {
           <div className="flex items-center gap-1.5 sm:gap-3">
             {!isTrashed ? (
               <>
+                {!isArchived && (
+                  <button
+                    type="button"
+                    onClick={handleTogglePin}
+                    disabled={togglingPin}
+                    aria-label={note.isPinned ? "Unpin note" : "Pin note"}
+                    title={note.isPinned ? "Unpin note" : "Pin note"}
+                    className={`btn btn-ghost btn-sm btn-circle ${
+                      note.isPinned ? "text-warning" : "text-base-content/60"
+                    }`}
+                  >
+                    <PinIcon className={`w-4 h-4 ${note.isPinned ? "fill-current" : ""}`} />
+                  </button>
+                )}
+
                 <button
                   type="button"
-                  onClick={handleTogglePin}
-                  disabled={togglingPin}
-                  aria-label={note.isPinned ? "Unpin note" : "Pin note"}
-                  title={note.isPinned ? "Unpin note" : "Pin note"}
-                  className={`btn btn-ghost btn-sm btn-circle ${
-                    note.isPinned ? "text-warning" : "text-base-content/60"
-                  }`}
+                  onClick={handleToggleArchive}
+                  disabled={togglingArchive}
+                  aria-label={isArchived ? "Unarchive note" : "Archive note"}
+                  title={isArchived ? "Unarchive note" : "Archive note"}
+                  className="gap-1.5 btn btn-ghost btn-sm text-indigo-400 hover:bg-indigo-500/10"
                 >
-                  <PinIcon className={`w-4 h-4 ${note.isPinned ? "fill-current" : ""}`} />
+                  {togglingArchive ? (
+                    <Loader2Icon className="w-4 h-4 animate-spin" />
+                  ) : isArchived ? (
+                    <ArchiveRestoreIcon className="w-4 h-4" />
+                  ) : (
+                    <ArchiveIcon className="w-4 h-4" />
+                  )}
+                  <span className="hidden sm:inline">
+                    {isArchived ? "Unarchive" : "Archive"}
+                  </span>
                 </button>
 
                 <button
@@ -409,6 +462,27 @@ export default function NoteDetail() {
             <span className="text-sm">
               This note is in the Recycle Bin. Restore it to make edits.
             </span>
+          </div>
+        )}
+
+        {isArchived && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-2 p-3.5 text-sm border rounded-2xl border-indigo-500/30 bg-indigo-500/10 text-base-content mv-slide-down"
+          >
+            <span className="flex items-center gap-2">
+              <ArchiveIcon className="flex-shrink-0 w-4 h-4 text-indigo-400" />
+              This note is archived and hidden from your main vault.
+            </span>
+            <button
+              type="button"
+              onClick={handleToggleArchive}
+              disabled={togglingArchive}
+              className="gap-1.5 btn btn-xs sm:btn-sm border-indigo-500/40 bg-indigo-500/15 hover:bg-indigo-500 text-indigo-500 hover:text-white"
+            >
+              <ArchiveRestoreIcon className="w-3.5 h-3.5" />
+              Unarchive
+            </button>
           </div>
         )}
 
