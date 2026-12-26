@@ -493,6 +493,7 @@ async function togglePinNote(req, res) {
 }
 
 async function summarizeNote(req, res) {
+    let usageEventId = null;
     try {
         if (!isGeminiConfigured()) {
             return res.status(503).json({
@@ -514,6 +515,15 @@ async function summarizeNote(req, res) {
             });
         }
 
+        const usage = await checkAndConsumeUsage({
+            userId: req.user._id,
+            action: 'ai_request',
+        });
+        if (!usage.allowed) {
+            return sendLimitExceeded(res, usage);
+        }
+        usageEventId = usage.eventId;
+
         const hadSummary = Boolean(note.summary);
         const summary = await summarizeNoteContent({ title, content });
         note.summary = summary;
@@ -531,6 +541,7 @@ async function summarizeNote(req, res) {
             note,
         });
     } catch (error) {
+        await refundUsage(usageEventId);
         console.error("Error summarizing note:", error);
         return res.status(error.statusCode || 500).json({
             message: error.statusCode ? error.message : "Failed to generate summary.",
@@ -539,6 +550,7 @@ async function summarizeNote(req, res) {
 }
 
 async function fixGrammar(req, res) {
+    let usageEventId = null;
     try {
         if (!isGeminiConfigured()) {
             return res.status(503).json({
@@ -552,9 +564,19 @@ async function fixGrammar(req, res) {
             return res.status(400).json({ message: "Write a title or description before fixing grammar." });
         }
 
+        const usage = await checkAndConsumeUsage({
+            userId: req.user._id,
+            action: 'ai_request',
+        });
+        if (!usage.allowed) {
+            return sendLimitExceeded(res, usage);
+        }
+        usageEventId = usage.eventId;
+
         const corrected = await fixNoteGrammar({ title, content });
         return res.status(200).json(corrected);
     } catch (error) {
+        await refundUsage(usageEventId);
         console.error("Error fixing grammar:", error);
         return res.status(error.statusCode || 500).json({
             message: error.statusCode ? error.message : "Failed to fix grammar.",
@@ -563,6 +585,7 @@ async function fixGrammar(req, res) {
 }
 
 async function suggestTitle(req, res) {
+    let usageEventId = null;
     try {
         if (!isGeminiConfigured()) {
             return res.status(503).json({
@@ -575,9 +598,19 @@ async function suggestTitle(req, res) {
             return res.status(400).json({ message: "Write a description first to suggest a title." });
         }
 
+        const usage = await checkAndConsumeUsage({
+            userId: req.user._id,
+            action: 'ai_request',
+        });
+        if (!usage.allowed) {
+            return sendLimitExceeded(res, usage);
+        }
+        usageEventId = usage.eventId;
+
         const title = await suggestNoteTitle({ content });
         return res.status(200).json({ title });
     } catch (error) {
+        await refundUsage(usageEventId);
         console.error("Error suggesting title:", error);
         return res.status(error.statusCode || 500).json({
             message: error.statusCode ? error.message : "Failed to suggest a title.",
@@ -586,6 +619,7 @@ async function suggestTitle(req, res) {
 }
 
 async function transcribeVoiceNote(req, res) {
+    let usageEventId = null;
     try {
         if (!isGeminiConfigured()) {
             return res.status(503).json({
@@ -597,6 +631,15 @@ async function transcribeVoiceNote(req, res) {
             return res.status(400).json({ message: "No audio recording received." });
         }
 
+        const usage = await checkAndConsumeUsage({
+            userId: req.user._id,
+            action: 'ai_request',
+        });
+        if (!usage.allowed) {
+            return sendLimitExceeded(res, usage);
+        }
+        usageEventId = usage.eventId;
+
         const text = await transcribeAudioBuffer({
             buffer: req.file.buffer,
             mimeType: req.file.mimetype,
@@ -604,6 +647,7 @@ async function transcribeVoiceNote(req, res) {
 
         return res.status(200).json({ text });
     } catch (error) {
+        await refundUsage(usageEventId);
         console.error("Error transcribing audio:", error);
         return res.status(error.statusCode || 500).json({
             message: error.statusCode ? error.message : "Failed to transcribe audio.",

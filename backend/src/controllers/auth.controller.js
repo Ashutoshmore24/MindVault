@@ -601,6 +601,9 @@ const updatePassword = async (req, res) => {
         user.hasPassword = true;
         await user.save();
 
+        await revokeUserSessions(user._id);
+        await establishSession(req, user);
+
         const email = getPrimaryEmail(user);
         if (email) {
             sendPasswordChangedEmail({ to: email, name: user.displayName }).catch((err) =>
