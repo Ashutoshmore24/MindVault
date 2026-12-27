@@ -521,9 +521,9 @@ const getProfile = (req, res) => {
             user: formatUserResponse(req.user),
         });
     }
-    return res.status(401).json({
+    return res.status(200).json({
         authenticated: false,
-        message: "Not authorized",
+        user: null,
     });
 };
 
