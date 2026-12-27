@@ -207,7 +207,7 @@ Contributions, suggestions and bug reports are always welcome.
 
 ## 📜 License
 
-This project is licensed under the **ISC License**.
+This project is licensed under the **[MIT License](https://github.com/Ashutoshmore24/MindVault/blob/main/LICENSE)**.
 
 ---
 
