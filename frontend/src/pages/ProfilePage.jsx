@@ -31,6 +31,7 @@ import Navbar from "../components/Navbar";
 import api from "../lib/axios";
 import { useTheme } from "../lib/themeContext";
 import { formatDate, stripMarkdown } from "../lib/utils";
+import { useDocumentSeo } from "../lib/seo";
 
 const getFirstValue = (value) => (Array.isArray(value) ? value[0] : value) || "";
 
@@ -58,6 +59,11 @@ const PROVIDER_LABELS = {
 };
 
 export default function ProfilePage({ user, setUser }) {
+  useDocumentSeo({
+    title: "Profile & Settings — MindVault",
+    description: "Manage your MindVault profile, security, and privacy settings.",
+    robots: "noindex, nofollow",
+  });
   const [notes, setNotes] = useState([]);
   const [archivedCount, setArchivedCount] = useState(0);
   const [trashCount, setTrashCount] = useState(0);

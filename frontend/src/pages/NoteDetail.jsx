@@ -20,6 +20,7 @@ import {
 import NotFoundPage from "../components/NotFoundPage.jsx";
 import RichMarkdownEditor from "../components/RichMarkdownEditor.jsx";
 import { formatDate } from "../lib/utils.js";
+import { useDocumentSeo } from "../lib/seo.js";
 
 const MAX_IMAGES = 5;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -32,6 +33,11 @@ const ALLOWED_IMAGE_TYPES = new Set([
 ]);
 
 export default function NoteDetail() {
+  useDocumentSeo({
+    title: "Note — MindVault",
+    description: "View or edit your private MindVault note.",
+    robots: "noindex, nofollow",
+  });
   const [note, setNote] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);

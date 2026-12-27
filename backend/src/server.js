@@ -70,7 +70,21 @@ app.use('/auth', authRoutes);
 if (process.env.NODE_ENV === 'production') {
   app.use(express.static(path.join(__dirname, '../../frontend/dist')));
 
+  const NOINDEX_PREFIXES = [
+    '/profile',
+    '/archive',
+    '/trash',
+    '/create',
+    '/notes',
+    '/verify-email',
+    '/forgot-password',
+    '/reset-password',
+  ];
+
   app.get('*', (req, res) => {
+    if (NOINDEX_PREFIXES.some((prefix) => req.path === prefix || req.path.startsWith(`${prefix}/`))) {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    }
     res.sendFile(path.join(__dirname, '../../frontend/dist/index.html'));
   });
 

@@ -13,6 +13,7 @@ import toast from 'react-hot-toast';
 import api from '../lib/axios';
 import Navbar from '../components/Navbar';
 import RichMarkdownEditor from '../components/RichMarkdownEditor';
+import { useDocumentSeo } from '../lib/seo';
 
 const MAX_IMAGES = 5;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -25,6 +26,11 @@ const ALLOWED_IMAGE_TYPES = new Set([
 ]);
 
 export default function CreatePage({ user, setUser }) {
+  useDocumentSeo({
+    title: "Create Note — MindVault",
+    description: "Create a new private note in MindVault.",
+    robots: "noindex, nofollow",
+  });
   const [title, setTitle] = React.useState("");
   const [content, setContent] = React.useState("");
   const [selectedImages, setSelectedImages] = React.useState([]);

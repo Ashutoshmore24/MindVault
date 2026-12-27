@@ -14,8 +14,14 @@ import Navbar from "../components/Navbar";
 import RateLimitedUI from "../components/RateLimitedUI";
 import api from "../lib/axios";
 import { formatDate, stripMarkdown } from "../lib/utils";
+import { useDocumentSeo } from "../lib/seo";
 
 export default function ArchivePage({ user, setUser }) {
+  useDocumentSeo({
+    title: "Archive — MindVault",
+    description: "View your archived MindVault notes.",
+    robots: "noindex, nofollow",
+  });
   const [archivedNotes, setArchivedNotes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [isRateLimited, setIsRateLimited] = useState(false);
