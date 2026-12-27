@@ -104,6 +104,9 @@ MindVault/
 ├── package.json
 └── README.md
 ```
+## Architecture Diagram :
+<img width="1562" height="1449" alt="Architecture_diag" src="https://github.com/user-attachments/assets/226e8b96-e243-4ae2-aac3-31f32a469828" />
+
 
 ## ⚡ Getting Started
 
