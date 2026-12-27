@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import api from "../lib/axios";
 import { useTheme } from "../lib/themeContext";
+import { SITE_URL, useDocumentSeo } from "../lib/seo";
 
 const API_BASE = import.meta.env.MODE === "development" ? "http://localhost:5000" : "";
 
@@ -30,7 +31,11 @@ export default function LoginPage({ setUser }) {
   const { theme, toggleTheme } = useTheme();
   const isDark = theme === "dark";
 
-  const [mode, setMode] = useState("login"); // "login" | "signup"
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const initialMode = searchParams.get("mode") === "signup" ? "signup" : "login";
+
+  const [mode, setMode] = useState(initialMode); // "login" | "signup"
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -42,8 +47,16 @@ export default function LoginPage({ setUser }) {
   const [resendingVerification, setResendingVerification] = useState(false);
   const [providers, setProviders] = useState({ google: true, github: true, local: true });
 
-  const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  useDocumentSeo({
+    title:
+      mode === "signup"
+        ? "Create Account — MindVault"
+        : "Sign In — MindVault",
+    description:
+      "Sign in or create your free MindVault account to capture notes, record voice memos, summarize with AI, and search instantly.",
+    robots: "index, follow",
+    canonical: `${SITE_URL}/login`,
+  });
   const oauthError = searchParams.get("error");
   const verifiedParam = searchParams.get("verified") === "1";
   const resetParam = searchParams.get("reset") === "1";
@@ -189,8 +202,10 @@ export default function LoginPage({ setUser }) {
         <div className="relative hidden p-3 lg:flex lg:items-center lg:justify-center">
           <div className="relative w-full h-full min-h-[580px] overflow-hidden rounded-2xl shadow-lg">
             <img
-              src="/login_reference.png"
+              src="/login_reference.webp"
               alt="MindVault — Your Notes, Ideas & Knowledge All in One Place"
+              width="837"
+              height="645"
               className="object-cover object-center w-full h-full select-none"
               loading="eager"
             />
@@ -218,8 +233,10 @@ export default function LoginPage({ setUser }) {
             {/* Mobile / Tablet hero banner */}
             <div className={`overflow-hidden border rounded-2xl shadow-md lg:hidden ${isDark ? "border-slate-700/60" : "border-slate-200/80"}`}>
               <img
-                src="/mobile_login_image.png"
+                src="/mobile_login_image.webp"
                 alt="MindVault — Your Notes, Ideas & Knowledge All in One Place"
+                width="685"
+                height="327"
                 className="block w-full h-auto"
                 loading="eager"
               />
@@ -229,8 +246,10 @@ export default function LoginPage({ setUser }) {
             <div className="flex flex-col items-center text-center">
               <div className="w-16 h-16 mb-4 overflow-hidden shadow-lg rounded-2xl shadow-indigo-900/25 bg-[#0e1026] ring-1 ring-indigo-500/30 mv-float">
                 <img
-                  src="/mindvault_logo.png"
+                  src="/mindvault_logo.webp"
                   alt="MindVault logo"
+                  width="64"
+                  height="64"
                   className="object-cover w-full h-full scale-[1.45]"
                 />
               </div>

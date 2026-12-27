@@ -12,8 +12,14 @@ import Navbar from "../components/Navbar";
 import RateLimitedUI from "../components/RateLimitedUI";
 import api from "../lib/axios";
 import { formatDate, stripMarkdown } from "../lib/utils";
+import { useDocumentSeo } from "../lib/seo";
 
 export default function TrashPage({ user, setUser }) {
+  useDocumentSeo({
+    title: "Recycle Bin — MindVault",
+    description: "Restore or permanently delete MindVault notes.",
+    robots: "noindex, nofollow",
+  });
   const [trashedNotes, setTrashedNotes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [isRateLimited, setIsRateLimited] = useState(false);

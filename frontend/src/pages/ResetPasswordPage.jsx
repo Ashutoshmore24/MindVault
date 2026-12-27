@@ -14,10 +14,16 @@ import {
 } from "lucide-react";
 import api from "../lib/axios";
 import { useTheme } from "../lib/themeContext";
+import { useDocumentSeo } from "../lib/seo";
 
 export default function ResetPasswordPage() {
   const { theme, toggleTheme } = useTheme();
   const isDark = theme === "dark";
+  useDocumentSeo({
+    title: "Reset Password — MindVault",
+    description: "Set a new password for your MindVault account.",
+    robots: "noindex, nofollow",
+  });
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const token = searchParams.get("token") || "";
@@ -129,8 +135,10 @@ export default function ResetPasswordPage() {
             <div className="flex flex-col items-center text-center">
               <div className="w-16 h-16 mb-4 overflow-hidden shadow-lg rounded-2xl shadow-indigo-900/25 bg-[#0e1026] ring-1 ring-indigo-500/30 mv-float">
                 <img
-                  src="/mindvault_logo.png"
+                  src="/mindvault_logo.webp"
                   alt="MindVault logo"
+                  width="64"
+                  height="64"
                   className="object-cover w-full h-full scale-[1.45]"
                 />
               </div>

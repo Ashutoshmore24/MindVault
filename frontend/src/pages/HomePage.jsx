@@ -14,6 +14,7 @@ import Navbar from "../components/Navbar";
 import RateLimitedUI from "../components/RateLimitedUI";
 import NoteCard from "../components/NoteCard";
 import api from "../lib/axios";
+import { useDocumentSeo } from "../lib/seo";
 
 const SEARCH_DEBOUNCE_MS = 300;
 const NOTES_PER_PAGE = 9;
@@ -36,6 +37,11 @@ const mergeUniqueNotes = (existing, incoming) => {
 };
 
 const HomePage = ({ user, setUser }) => {
+  useDocumentSeo({
+    title: "Your Vault — MindVault",
+    description: "Manage your private MindVault notes.",
+    robots: "noindex, nofollow",
+  });
   const [isRateLimited, setIsRateLimited] = useState(false);
   const [notes, setNotes] = useState([]);
   const [loading, setLoading] = useState(true);

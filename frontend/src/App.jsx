@@ -1,19 +1,41 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, lazy, Suspense } from "react";
 import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import toast, { Toaster } from "react-hot-toast";
 import api from "./lib/axios.js";
 import { ThemeProvider, useTheme } from "./lib/themeContext.jsx";
-import HomePage from "./pages/HomePage.jsx";
-import CreatePage from "./pages/CreatePage.jsx";
-import NoteDetail from "./pages/NoteDetail.jsx";
-import NotFoundPage from "./components/NotFoundPage.jsx";
-import LoginPage from "./pages/LoginPage.jsx";
-import ProfilePage from "./pages/ProfilePage.jsx";
-import ArchivePage from "./pages/ArchivePage.jsx";
-import TrashPage from "./pages/TrashPage.jsx";
-import VerifyEmailPage from "./pages/VerifyEmailPage.jsx";
-import ForgotPasswordPage from "./pages/ForgotPasswordPage.jsx";
-import ResetPasswordPage from "./pages/ResetPasswordPage.jsx";
+
+const LandingPage = lazy(() => import("./pages/LandingPage.jsx"));
+const HomePage = lazy(() => import("./pages/HomePage.jsx"));
+const CreatePage = lazy(() => import("./pages/CreatePage.jsx"));
+const NoteDetail = lazy(() => import("./pages/NoteDetail.jsx"));
+const NotFoundPage = lazy(() => import("./components/NotFoundPage.jsx"));
+const LoginPage = lazy(() => import("./pages/LoginPage.jsx"));
+const ProfilePage = lazy(() => import("./pages/ProfilePage.jsx"));
+const ArchivePage = lazy(() => import("./pages/ArchivePage.jsx"));
+const TrashPage = lazy(() => import("./pages/TrashPage.jsx"));
+const VerifyEmailPage = lazy(() => import("./pages/VerifyEmailPage.jsx"));
+const ForgotPasswordPage = lazy(() => import("./pages/ForgotPasswordPage.jsx"));
+const ResetPasswordPage = lazy(() => import("./pages/ResetPasswordPage.jsx"));
+
+function RouteFallback({ bgClass }) {
+  return (
+    <div className={`flex flex-col items-center justify-center min-h-[100dvh] gap-4 ${bgClass}`}>
+      <div className="w-14 h-14 overflow-hidden rounded-2xl border border-emerald-500/30 shadow-lg shadow-emerald-500/10 bg-base-100">
+        <img
+          src="/mindvault_logo.webp"
+          alt="MindVault logo"
+          width="56"
+          height="56"
+          className="object-cover w-full h-full animate-pulse"
+        />
+      </div>
+      <div className="flex items-center gap-2 text-sm font-medium text-base-content/70">
+        <span className="loading loading-spinner loading-sm text-emerald-500" />
+        <span>Loading MindVault...</span>
+      </div>
+    </div>
+  );
+}
 
 function AppShell() {
   const { theme } = useTheme();
@@ -57,26 +79,12 @@ function AppShell() {
 
   const bgClass = theme === "dark" ? "vault-bg-dark" : "vault-bg-light";
 
-  if (loading) {
-    return (
-      <div className={`flex flex-col items-center justify-center min-h-[100dvh] gap-4 ${bgClass}`}>
-        <div className="w-14 h-14 overflow-hidden rounded-2xl border border-emerald-500/30 shadow-lg shadow-emerald-500/10 bg-base-100">
-          <img
-            src="/mindvault_logo.png"
-            alt="MindVault logo"
-            className="object-cover w-full h-full animate-pulse"
-          />
-        </div>
-        <div className="flex items-center gap-2 text-sm font-medium text-base-content/70">
-          <span className="loading loading-spinner loading-sm text-emerald-500" />
-          <span>Loading MindVault...</span>
-        </div>
-      </div>
-    );
+  if (loading && location.pathname !== "/") {
+    return <RouteFallback bgClass={bgClass} />;
   }
 
   return (
-    <div className={`relative min-h-[100dvh] overflow-x-hidden ${bgClass}`}>
+    <div className={`relative min-h-[100dvh] overflow-x-clip ${bgClass}`}>
       <Toaster
         position="top-center"
         reverseOrder={false}
@@ -97,44 +105,46 @@ function AppShell() {
       />
 
       <div key={location.pathname} className="mv-route-enter">
-        <Routes location={location}>
-          {/* Unauthenticated & Public Auth Routes */}
-          <Route
-            path="/login"
-            element={!user ? <LoginPage setUser={setUser} /> : <Navigate to="/" />}
-          />
-          <Route path="/verify-email" element={<VerifyEmailPage />} />
-          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-          <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Suspense fallback={<RouteFallback bgClass={bgClass} />}>
+          <Routes location={location}>
+            {/* Public Routes */}
+            <Route
+              path="/"
+              element={user ? <HomePage user={user} setUser={setUser} /> : <LandingPage />}
+            />
+            <Route
+              path="/login"
+              element={!user ? <LoginPage setUser={setUser} /> : <Navigate to="/" />}
+            />
+            <Route path="/verify-email" element={<VerifyEmailPage />} />
+            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/reset-password" element={<ResetPasswordPage />} />
 
-          {/* Authenticated Routes */}
-          <Route
-            path="/"
-            element={user ? <HomePage user={user} setUser={setUser} /> : <Navigate to="/login" />}
-          />
-          <Route
-            path="/profile"
-            element={user ? <ProfilePage user={user} setUser={setUser} /> : <Navigate to="/login" />}
-          />
-          <Route
-            path="/archive"
-            element={user ? <ArchivePage user={user} setUser={setUser} /> : <Navigate to="/login" />}
-          />
-          <Route
-            path="/trash"
-            element={user ? <TrashPage user={user} setUser={setUser} /> : <Navigate to="/login" />}
-          />
-          <Route
-            path="/create"
-            element={user ? <CreatePage user={user} setUser={setUser} /> : <Navigate to="/login" />}
-          />
-          <Route
-            path="/notes/:id"
-            element={user ? <NoteDetail /> : <Navigate to="/login" />}
-          />
+            {/* Authenticated Routes */}
+            <Route
+              path="/profile"
+              element={user ? <ProfilePage user={user} setUser={setUser} /> : <Navigate to="/login" />}
+            />
+            <Route
+              path="/archive"
+              element={user ? <ArchivePage user={user} setUser={setUser} /> : <Navigate to="/login" />}
+            />
+            <Route
+              path="/trash"
+              element={user ? <TrashPage user={user} setUser={setUser} /> : <Navigate to="/login" />}
+            />
+            <Route
+              path="/create"
+              element={user ? <CreatePage user={user} setUser={setUser} /> : <Navigate to="/login" />}
+            />
+            <Route
+              path="/notes/:id"
+              element={user ? <NoteDetail /> : <Navigate to="/login" />}
+            />
 
-          <Route path="*" element={<NotFoundPage />} />
-        </Routes>
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </Suspense>
       </div>
     </div>
   );

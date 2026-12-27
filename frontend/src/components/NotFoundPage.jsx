@@ -1,6 +1,12 @@
 import { Link } from "react-router";
+import { useDocumentSeo } from "../lib/seo";
 
 const NotFoundPage = () => {
+  useDocumentSeo({
+    title: "Page Not Found — MindVault",
+    description: "The requested MindVault page could not be found.",
+    robots: "noindex, nofollow",
+  });
   return (
     <div className="relative flex flex-col items-center justify-center min-h-[100dvh] px-4 overflow-hidden select-none bg-slate-950 text-slate-100">
   {/* 🌌 Background Image Layer */}

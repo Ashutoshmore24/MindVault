@@ -91,8 +91,10 @@ export default function Navbar({ user, setUser }) {
         >
           <span className="flex items-center justify-center overflow-hidden transition-transform duration-200 border shadow-sm w-9 h-9 rounded-xl border-emerald-500/30 bg-base-100 group-hover:scale-105">
             <img
-              src="/mindvault_logo.png"
+              src="/mindvault_logo.webp"
               alt="MindVault logo"
+              width="36"
+              height="36"
               className="object-cover w-full h-full"
             />
           </span>
