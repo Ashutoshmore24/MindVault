@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import NotFoundPage from "../components/NotFoundPage.jsx";
 import RichMarkdownEditor from "../components/RichMarkdownEditor.jsx";
+import TagInput from "../components/TagInput.jsx";
 import { formatDate } from "../lib/utils.js";
 import { useDocumentSeo } from "../lib/seo.js";
 
@@ -316,10 +317,12 @@ export default function NoteDetail() {
     setSaving(true);
 
     try {
+      const nextTags = Array.isArray(note.tags) ? note.tags : [];
       if (newImages.length > 0 || removePublicIds.length > 0) {
         const formData = new FormData();
         formData.append("title", note.title);
         formData.append("content", note.content);
+        formData.append("tags", JSON.stringify(nextTags));
         if (removePublicIds.length > 0) {
           formData.append("removePublicIds", JSON.stringify(removePublicIds));
         }
@@ -331,6 +334,7 @@ export default function NoteDetail() {
         await api.put(`/api/notes/${id}`, {
           title: note.title,
           content: note.content,
+          tags: nextTags,
         });
       }
       toast.success("Note updated successfully");
@@ -515,24 +519,29 @@ export default function NoteDetail() {
                 )}
               </div>
 
-              <button
-                type="button"
-                onClick={handleSummarize}
-                disabled={summarizing}
-                className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold transition-colors border rounded-xl border-emerald-500/35 bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20 disabled:opacity-60"
-              >
-                {summarizing ? (
-                  <>
-                    <Loader2Icon className="w-3.5 h-3.5 animate-spin" />
-                    Summarizing...
-                  </>
-                ) : (
-                  <>
-                    <SparklesIcon className="w-3.5 h-3.5" />
-                    {note.summary ? "Regenerate Summary" : "Summarize Note"}
-                  </>
-                )}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] leading-snug text-base-content/55">
+                  Don&apos;t use AI tools on sensitive or personal information.
+                </span>
+                <button
+                  type="button"
+                  onClick={handleSummarize}
+                  disabled={summarizing}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold transition-colors border rounded-xl border-emerald-500/35 bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20 disabled:opacity-60"
+                >
+                  {summarizing ? (
+                    <>
+                      <Loader2Icon className="w-3.5 h-3.5 animate-spin" />
+                      Summarizing...
+                    </>
+                  ) : (
+                    <>
+                      <SparklesIcon className="w-3.5 h-3.5" />
+                      {note.summary ? "Regenerate Summary" : "Summarize Note"}
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
 
             {summarizing && (
@@ -563,6 +572,9 @@ export default function NoteDetail() {
           {!isTrashed && (
             <div className="space-y-2.5">
               <div className="flex flex-wrap items-center justify-start gap-2 sm:justify-end sm:gap-1.5">
+                <span className="mr-1 text-[11px] leading-snug text-base-content/55">
+                  Don&apos;t use AI tools on sensitive or personal information.
+                </span>
                 <button
                   type="button"
                   onClick={handleSuggestTitle}
@@ -646,6 +658,16 @@ export default function NoteDetail() {
               onChange={(nextContent) => setNote({ ...note, content: nextContent })}
               readOnly={isTrashed}
               minHeightClass="min-h-[280px] sm:min-h-[380px]"
+            />
+          </div>
+
+          {/* Tags */}
+          <div>
+            <TagInput
+              tags={note.tags || []}
+              onChange={(nextTags) => setNote((prev) => ({ ...prev, tags: nextTags }))}
+              readOnly={isTrashed}
+              disabled={saving}
             />
           </div>
 

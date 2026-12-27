@@ -5,6 +5,7 @@ import api from "./lib/axios.js";
 import { ThemeProvider, useTheme } from "./lib/themeContext.jsx";
 
 const LandingPage = lazy(() => import("./pages/LandingPage.jsx"));
+const PrivacyPage = lazy(() => import("./pages/PrivacyPage.jsx"));
 const HomePage = lazy(() => import("./pages/HomePage.jsx"));
 const CreatePage = lazy(() => import("./pages/CreatePage.jsx"));
 const NoteDetail = lazy(() => import("./pages/NoteDetail.jsx"));
@@ -119,6 +120,7 @@ function AppShell() {
             <Route path="/verify-email" element={<VerifyEmailPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/reset-password" element={<ResetPasswordPage />} />
+            <Route path="/privacy" element={<PrivacyPage />} />
 
             {/* Authenticated Routes */}
             <Route

@@ -26,6 +26,11 @@ import {
     refundUsage,
     sendLimitExceeded,
 } from '../utils/usageLimits.js';
+import {
+    areTagListsEqual,
+    normalizeTagFilter,
+    validateTags,
+} from '../utils/tags.js';
 
 const MAX_NOTE_ATTACHMENTS = MAX_NOTE_IMAGES;
 const MIN_SUMMARY_CHARS = 20;
@@ -95,12 +100,35 @@ const activeFilter = (userId) => ({
 const DEFAULT_NOTES_LIMIT = 9;
 const MAX_NOTES_LIMIT = 50;
 
+const isTruthyParam = (val) => val === '1' || val === 'true';
+
+const applyNoteFilters = (baseFilter, query = {}) => {
+    const filter = { ...baseFilter };
+    const tagFilter = normalizeTagFilter(query.tag);
+    if (tagFilter) {
+        filter.tags = tagFilter;
+    }
+    if (query.filter === 'summarized' || isTruthyParam(query.summarized)) {
+        filter.summary = { $exists: true, $nin: ['', null] };
+    }
+    if (isTruthyParam(query.pinned)) {
+        filter.isPinned = true;
+    }
+    if (isTruthyParam(query.images)) {
+        filter['attachments.0'] = { $exists: true };
+    }
+    return {
+        filter,
+        tagFilter,
+        summarizedOnly: query.filter === 'summarized' || isTruthyParam(query.summarized),
+        pinnedOnly: isTruthyParam(query.pinned),
+        imagesOnly: isTruthyParam(query.images),
+    };
+};
+
 async function getAllNotes(req, res) {
     try {
-        const filter = activeFilter(req.user._id);
-        if (req.query.filter === 'summarized') {
-            filter.summary = { $exists: true, $nin: ['', null] };
-        }
+        const { filter } = applyNoteFilters(activeFilter(req.user._id), req.query);
 
         const wantsPagination = req.query.page !== undefined || req.query.limit !== undefined;
         const sortOrder = { isPinned: -1, createdAt: -1, _id: -1 };
@@ -175,12 +203,36 @@ async function getTrashNotes(req, res) {
     }
 }
 
+async function getUserTags(req, res) {
+    try {
+        const tags = await Note.aggregate([
+            { $match: activeFilter(req.user._id) },
+            { $unwind: '$tags' },
+            { $group: { _id: '$tags', count: { $sum: 1 } } },
+            { $sort: { count: -1, _id: 1 } },
+            { $project: { _id: 0, tag: '$_id', count: 1 } },
+        ]);
+        return res.status(200).json({ tags });
+    } catch (error) {
+        console.error('Error fetching user tags:', error);
+        return res.status(500).json({ message: 'Failed to load tags.' });
+    }
+}
+
 async function searchNotes(req, res) {
     const query = typeof req.query.q === 'string' ? req.query.q.trim() : '';
 
     try {
+        const {
+            filter: baseFilter,
+            tagFilter,
+            summarizedOnly,
+            pinnedOnly,
+            imagesOnly,
+        } = applyNoteFilters(activeFilter(req.user._id), req.query);
+
         if (!query) {
-            const notes = await Note.find(activeFilter(req.user._id)).sort({
+            const notes = await Note.find(baseFilter).sort({
                 isPinned: -1,
                 createdAt: -1,
             });
@@ -192,6 +244,10 @@ async function searchNotes(req, res) {
                 const result = await searchNotesInElasticsearch({
                     userId: req.user._id,
                     query,
+                    tag: tagFilter,
+                    summarizedOnly,
+                    pinnedOnly,
+                    imagesOnly,
                 });
 
                 return res.status(200).json({
@@ -203,10 +259,10 @@ async function searchNotes(req, res) {
                 console.warn('Elasticsearch search failed, falling back to MongoDB:', esError.message);
                 const regex = new RegExp(escapeRegex(query), 'i');
                 const notes = await Note.find({
-                    ...activeFilter(req.user._id),
-                    $or: [{ title: regex }, { content: regex }],
+                    ...baseFilter,
+                    $or: [{ title: regex }, { content: regex }, { tags: regex }],
                 })
-                    .select('title content isPinned summary attachments createdAt updatedAt')
+                    .select('title content tags isPinned summary attachments createdAt updatedAt')
                     .sort({ isPinned: -1, createdAt: -1 })
                     .lean();
                 return res.status(200).json({
@@ -219,10 +275,10 @@ async function searchNotes(req, res) {
 
         const regex = new RegExp(escapeRegex(query), 'i');
         const notes = await Note.find({
-            ...activeFilter(req.user._id),
-            $or: [{ title: regex }, { content: regex }],
+            ...baseFilter,
+            $or: [{ title: regex }, { content: regex }, { tags: regex }],
         })
-            .select('title content isPinned summary attachments createdAt updatedAt')
+            .select('title content tags isPinned summary attachments createdAt updatedAt')
             .sort({ isPinned: -1, createdAt: -1 })
             .lean();
 
@@ -279,6 +335,11 @@ async function createNote(req, res) {
             return res.status(400).json({ message: "Title and content are required." });
         }
 
+        const tagResult = validateTags(req.body.tags);
+        if (!tagResult.valid) {
+            return res.status(400).json({ message: tagResult.error });
+        }
+
         if (files.length > MAX_NOTE_ATTACHMENTS) {
             return res.status(400).json({
                 message: `You can attach up to ${MAX_NOTE_ATTACHMENTS} images per note.`,
@@ -309,6 +370,7 @@ async function createNote(req, res) {
         const newNote = new Note({
             title,
             content,
+            tags: tagResult.tags,
             user: req.user._id,
             attachments: uploadedAttachments,
             isPinned: false,
@@ -353,6 +415,13 @@ async function updateNote(req, res) {
         if (!title || !content) {
             return res.status(400).json({ message: "Title and content cannot be empty." });
         }
+
+        const tagResult = validateTags(req.body.tags);
+        if (!tagResult.valid) {
+            return res.status(400).json({ message: tagResult.error });
+        }
+        const prevTags = Array.isArray(existingNote.tags) ? existingNote.tags : [];
+        const nextTags = tagResult.provided ? tagResult.tags : prevTags;
 
         const existingPublicIds = new Set(
             (existingNote.attachments || []).map((att) => att.publicId)
@@ -403,11 +472,13 @@ async function updateNote(req, res) {
         const shouldReindex =
             existingNote.title !== title ||
             existingNote.content !== content ||
+            !areTagListsEqual(prevTags, nextTags) ||
             prevCoverUrl !== nextCoverUrl ||
             prevAttachmentCount !== nextAttachments.length;
 
         existingNote.title = title;
         existingNote.content = content;
+        existingNote.tags = nextTags;
         existingNote.attachments = nextAttachments;
 
         const updatedNote = await existingNote.save();
@@ -765,6 +836,7 @@ async function emptyTrash(req, res) {
 
 export {
     getAllNotes,
+    getUserTags,
     getArchivedNotes,
     getTrashNotes,
     searchNotes,

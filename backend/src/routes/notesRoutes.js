@@ -1,6 +1,7 @@
 import express from 'express';
 import {
   getAllNotes,
+  getUserTags,
   getArchivedNotes,
   getTrashNotes,
   searchNotes,
@@ -32,6 +33,7 @@ router.use((req, res, next) => {
 });
 
 router.get('/', getAllNotes);
+router.get('/tags', getUserTags);
 router.get('/search', searchNotes);
 router.get('/archived', getArchivedNotes);
 router.get('/trash', getTrashNotes);

@@ -13,6 +13,7 @@ import toast from 'react-hot-toast';
 import api from '../lib/axios';
 import Navbar from '../components/Navbar';
 import RichMarkdownEditor from '../components/RichMarkdownEditor';
+import TagInput from '../components/TagInput';
 import { useDocumentSeo } from '../lib/seo';
 
 const MAX_IMAGES = 5;
@@ -33,6 +34,7 @@ export default function CreatePage({ user, setUser }) {
   });
   const [title, setTitle] = React.useState("");
   const [content, setContent] = React.useState("");
+  const [tags, setTags] = React.useState([]);
   const [selectedImages, setSelectedImages] = React.useState([]);
   const [loading, setLoading] = React.useState(false);
   const [fixingGrammar, setFixingGrammar] = React.useState(false);
@@ -176,6 +178,7 @@ export default function CreatePage({ user, setUser }) {
         const formData = new FormData();
         formData.append("title", title);
         formData.append("content", content);
+        formData.append("tags", JSON.stringify(tags));
         selectedImages.forEach(({ file }) => formData.append("images", file));
         await api.post("/api/notes", formData, {
           headers: { "Content-Type": "multipart/form-data" },
@@ -184,6 +187,7 @@ export default function CreatePage({ user, setUser }) {
         await api.post("/api/notes", {
           title,
           content,
+          tags,
         });
       }
 
@@ -221,32 +225,37 @@ export default function CreatePage({ user, setUser }) {
                   Create New Note
                 </h2>
 
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={handleFixGrammar}
-                    disabled={aiBusy || (!title.trim() && !content.trim())}
-                    title="Fix spelling & grammar in both title and description"
-                    className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold transition-colors border rounded-xl border-emerald-500/35 bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20 disabled:opacity-50"
-                  >
-                    {fixingGrammar ? (
-                      <Loader2Icon className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <WandSparklesIcon className="w-3.5 h-3.5" />
-                    )}
-                    <span>{fixingGrammar ? "Fixing..." : "Fix Grammar"}</span>
-                  </button>
-
-                  {previousDraft && !fixingGrammar && (
+                <div className="flex flex-col items-start gap-1 sm:items-end">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={handleUndoGrammar}
-                      className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-medium transition-colors rounded-xl text-base-content/70 hover:bg-base-200 hover:text-base-content"
+                      onClick={handleFixGrammar}
+                      disabled={aiBusy || (!title.trim() && !content.trim())}
+                      title="Fix spelling & grammar in both title and description"
+                      className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold transition-colors border rounded-xl border-emerald-500/35 bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20 disabled:opacity-50"
                     >
-                      <Undo2Icon className="w-3.5 h-3.5" />
-                      Undo
+                      {fixingGrammar ? (
+                        <Loader2Icon className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <WandSparklesIcon className="w-3.5 h-3.5" />
+                      )}
+                      <span>{fixingGrammar ? "Fixing..." : "Fix Grammar"}</span>
                     </button>
-                  )}
+
+                    {previousDraft && !fixingGrammar && (
+                      <button
+                        type="button"
+                        onClick={handleUndoGrammar}
+                        className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-medium transition-colors rounded-xl text-base-content/70 hover:bg-base-200 hover:text-base-content"
+                      >
+                        <Undo2Icon className="w-3.5 h-3.5" />
+                        Undo
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-[11px] leading-snug text-base-content/55">
+                    Don&apos;t use AI tools on sensitive or personal information.
+                  </p>
                 </div>
               </div>
 
@@ -265,28 +274,33 @@ export default function CreatePage({ user, setUser }) {
 
               <form onSubmit={handleSubmit}>
                 <div className="mb-4 form-control">
-                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                     <label className="py-0 label">
                       <span className="label-text">Title</span>
                     </label>
-                    <button
-                      type="button"
-                      onClick={handleSuggestTitle}
-                      disabled={aiBusy || !content.trim()}
-                      title={
-                        !content.trim()
-                          ? "Write a description first to suggest a title"
-                          : "Suggest a title based on your description"
-                      }
-                      className="inline-flex items-center gap-1.5 h-7 px-2.5 text-xs font-medium transition-colors border rounded-lg border-base-content/15 bg-base-200/60 hover:border-emerald-500/40 hover:text-emerald-500 disabled:opacity-45 disabled:cursor-not-allowed"
-                    >
-                      {suggestingTitle ? (
-                        <Loader2Icon className="w-3.5 h-3.5 animate-spin text-emerald-500" />
-                      ) : (
-                        <SparklesIcon className="w-3.5 h-3.5 text-emerald-500" />
-                      )}
-                      <span>{suggestingTitle ? "Suggesting..." : "Suggest Title"}</span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] leading-snug text-base-content/55">
+                        Don&apos;t use AI tools on sensitive or personal information.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleSuggestTitle}
+                        disabled={aiBusy || !content.trim()}
+                        title={
+                          !content.trim()
+                            ? "Write a description first to suggest a title"
+                            : "Suggest a title based on your description"
+                        }
+                        className="inline-flex items-center gap-1.5 h-7 px-2.5 text-xs font-medium transition-colors border rounded-lg border-base-content/15 bg-base-200/60 hover:border-emerald-500/40 hover:text-emerald-500 disabled:opacity-45 disabled:cursor-not-allowed"
+                      >
+                        {suggestingTitle ? (
+                          <Loader2Icon className="w-3.5 h-3.5 animate-spin text-emerald-500" />
+                        ) : (
+                          <SparklesIcon className="w-3.5 h-3.5 text-emerald-500" />
+                        )}
+                        <span>{suggestingTitle ? "Suggesting..." : "Suggest Title"}</span>
+                      </button>
+                    </div>
                   </div>
                   <input
                     type="text"
@@ -306,6 +320,10 @@ export default function CreatePage({ user, setUser }) {
                     onChange={setContent}
                     minHeightClass="min-h-[260px] sm:min-h-[320px]"
                   />
+                </div>
+
+                <div className="mb-4 form-control">
+                  <TagInput tags={tags} onChange={setTags} disabled={loading} />
                 </div>
 
                   <div className="mb-6 form-control">
