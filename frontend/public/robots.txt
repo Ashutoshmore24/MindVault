@@ -1,0 +1,15 @@
+User-agent: *
+Allow: /
+Allow: /login
+Disallow: /api/
+Disallow: /auth/
+Disallow: /profile
+Disallow: /archive
+Disallow: /trash
+Disallow: /create
+Disallow: /notes/
+Disallow: /verify-email
+Disallow: /forgot-password
+Disallow: /reset-password
+
+Sitemap: https://mindvault-0kwn.onrender.com/sitemap.xml
