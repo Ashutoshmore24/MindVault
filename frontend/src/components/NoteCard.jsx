@@ -1,10 +1,19 @@
 import { ArchiveIcon, ImageIcon, PinIcon, SparklesIcon, Trash2Icon } from "lucide-react";
 import toast from "react-hot-toast";
 import { formatDate, stripMarkdown } from "../lib/utils";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import api from "../lib/axios.js";
 
-const NoteCard = ({ note, setNotes, onTogglePin, onArchiveNote, onDeleteNote }) => {
+const NoteCard = ({
+  note,
+  setNotes,
+  onTogglePin,
+  onArchiveNote,
+  onDeleteNote,
+  onTagClick,
+  activeTag = "",
+}) => {
+  const navigate = useNavigate();
   const handleTogglePin = async (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -67,6 +76,17 @@ const NoteCard = ({ note, setNotes, onTogglePin, onArchiveNote, onDeleteNote }) 
   const coverUrl = note.attachments?.[0]?.url || note.coverUrl || "";
   const attachmentCount = note.attachments?.length || note.attachmentCount || 0;
   const hasAiSummary = Boolean(note.summary || note.hasSummary);
+  const noteTags = Array.isArray(note.tags) ? note.tags : [];
+
+  const handleTagClick = (e, tag) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (onTagClick) {
+      onTagClick(tag);
+    } else {
+      navigate(`/?tag=${encodeURIComponent(tag)}`);
+    }
+  };
 
   return (
     <Link
@@ -119,6 +139,30 @@ const NoteCard = ({ note, setNotes, onTogglePin, onArchiveNote, onDeleteNote }) 
         <p className="mt-2 text-sm leading-relaxed break-words text-base-content/65 line-clamp-3">
           {stripMarkdown(note.content)}
         </p>
+
+        {noteTags.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 mt-3">
+            {noteTags.map((tag) => {
+              const isSelected = activeTag === tag;
+              return (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={(e) => handleTagClick(e, tag)}
+                  aria-label={`Filter notes by tag ${tag}`}
+                  aria-pressed={isSelected}
+                  className={`inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded-full border transition-colors mv-btn-press ${
+                    isSelected
+                      ? "bg-emerald-500 text-slate-950 border-emerald-500"
+                      : "bg-base-200/70 text-base-content/75 border-base-content/10 hover:border-emerald-500/40 hover:text-emerald-500"
+                  }`}
+                >
+                  #{tag}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {hasAiSummary && (
           <div className="inline-flex items-center gap-1.5 w-fit px-2 py-0.5 mt-3 text-[11px] font-medium rounded-full bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">

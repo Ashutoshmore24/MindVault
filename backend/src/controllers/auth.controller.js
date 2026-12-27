@@ -689,7 +689,11 @@ const updateAvatar = async (req, res) => {
 // Privacy control: download all user profile & note data as JSON
 const exportUserData = async (req, res) => {
     try {
-        const notes = await Note.find({ user: req.user._id }).sort({ createdAt: -1 }).lean();
+        const rawNotes = await Note.find({ user: req.user._id }).sort({ createdAt: -1 }).lean();
+        const notes = rawNotes.map((note) => ({
+            ...note,
+            tags: Array.isArray(note.tags) ? note.tags : [],
+        }));
         const payload = {
             exportedAt: new Date().toISOString(),
             profile: formatUserResponse(req.user),

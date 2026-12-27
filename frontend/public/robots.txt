@@ -1,6 +1,7 @@
 User-agent: *
 Allow: /
 Allow: /login
+Allow: /privacy
 Disallow: /api/
 Disallow: /auth/
 Disallow: /profile

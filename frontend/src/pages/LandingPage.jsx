@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import {
   ArchiveIcon,
   ArrowRightIcon,
@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { useTheme } from "../lib/themeContext";
 import { SITE_URL, useDocumentSeo } from "../lib/seo";
+import SiteFooter from "../components/SiteFooter";
 import {
   AI_TYPING_DEMO,
   LANDING_BENTO_FEATURES,
@@ -185,6 +186,7 @@ export default function LandingPage() {
   const { theme, toggleTheme } = useTheme();
   const isDark = theme === "dark";
   const reduced = useReducedMotion();
+  const location = useLocation();
   const [openFaq, setOpenFaq] = useState(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [scrollY, setScrollY] = useState(0);
@@ -249,6 +251,19 @@ export default function LandingPage() {
     robots: "index, follow",
     canonical: `${SITE_URL}/`,
   });
+
+  useEffect(() => {
+    if (!location.hash) return;
+    const targetId = location.hash.slice(1);
+    const scrollToTarget = () => {
+      const target = document.getElementById(targetId);
+      if (target) {
+        target.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+      }
+    };
+    const timer = window.setTimeout(scrollToTarget, 60);
+    return () => window.clearTimeout(timer);
+  }, [location.hash, reduced]);
 
   const applyTiltFrame = useRef(() => {});
   useEffect(() => {
@@ -1173,45 +1188,7 @@ export default function LandingPage() {
       </main>
 
       {/* Footer */}
-      <footer
-        className={`border-t py-8 ${
-          isDark ? "border-white/10 text-slate-400" : "border-slate-200 text-slate-600"
-        }`}
-      >
-        <div className="flex flex-col items-center justify-between max-w-6xl gap-4 px-4 mx-auto text-xs sm:flex-row sm:px-6">
-          <div className="flex items-center gap-2.5">
-            <img
-              src="/mindvault_logo.webp"
-              alt="MindVault logo"
-              width="24"
-              height="24"
-              loading="lazy"
-              className="rounded-md"
-            />
-            <p>&copy; {new Date().getFullYear()} MindVault. Capture. Organize. Remember.</p>
-          </div>
-          <nav aria-label="Footer navigation" className="flex flex-wrap items-center justify-center gap-5">
-            <a href="#features" className="transition-colors hover:text-violet-400">
-              Features
-            </a>
-            <a href="#showcase" className="transition-colors hover:text-violet-400">
-              Showcase
-            </a>
-            <a href="#security" className="transition-colors hover:text-violet-400">
-              Security
-            </a>
-            <a href="#faq" className="transition-colors hover:text-violet-400">
-              FAQ
-            </a>
-            <Link to="/login" className="transition-colors hover:text-violet-400">
-              Sign In
-            </Link>
-            <Link to="/login?mode=signup" className="transition-colors hover:text-violet-400">
-              Sign Up
-            </Link>
-          </nav>
-        </div>
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

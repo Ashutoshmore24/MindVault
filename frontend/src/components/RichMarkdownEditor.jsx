@@ -446,35 +446,40 @@ export default function RichMarkdownEditor({
         </div>
 
         {/* Voice + View Mode */}
-        <div className="flex items-center justify-between w-full gap-2 sm:w-auto sm:justify-end">
+        <div className="flex flex-wrap items-center justify-between w-full gap-2 sm:w-auto sm:justify-end">
           {/* Voice-to-Note */}
-          {recording ? (
-            <button
-              type="button"
-              onClick={stopRecording}
-              className="inline-flex items-center gap-1.5 h-8 sm:h-7 px-3 sm:px-2.5 text-xs font-semibold text-white rounded-lg bg-error hover:bg-error/90 animate-pulse"
-              aria-label="Stop recording"
-            >
-              <SquareIcon className="w-3 h-3 fill-current" />
-              Stop {formatDuration(recordingSeconds)}
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={startRecording}
-              disabled={transcribing}
-              title="Record voice note"
-              aria-label="Record voice note"
-              className="inline-flex items-center gap-1.5 h-8 sm:h-7 px-3 sm:px-2.5 text-xs font-medium transition-colors border rounded-lg border-base-content/15 bg-base-100/80 hover:border-emerald-500/40 hover:text-emerald-500 disabled:opacity-50"
-            >
-              {transcribing ? (
-                <Loader2Icon className="w-3.5 h-3.5 animate-spin text-emerald-500" />
-              ) : (
-                <MicIcon className="w-3.5 h-3.5" />
-              )}
-              <span>{transcribing ? "Transcribing..." : "Voice"}</span>
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {recording ? (
+              <button
+                type="button"
+                onClick={stopRecording}
+                className="inline-flex items-center gap-1.5 h-8 sm:h-7 px-3 sm:px-2.5 text-xs font-semibold text-white rounded-lg bg-error hover:bg-error/90 animate-pulse"
+                aria-label="Stop recording"
+              >
+                <SquareIcon className="w-3 h-3 fill-current" />
+                Stop {formatDuration(recordingSeconds)}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={startRecording}
+                disabled={transcribing}
+                title="Record voice note"
+                aria-label="Record voice note"
+                className="inline-flex items-center gap-1.5 h-8 sm:h-7 px-3 sm:px-2.5 text-xs font-medium transition-colors border rounded-lg border-base-content/15 bg-base-100/80 hover:border-emerald-500/40 hover:text-emerald-500 disabled:opacity-50"
+              >
+                {transcribing ? (
+                  <Loader2Icon className="w-3.5 h-3.5 animate-spin text-emerald-500" />
+                ) : (
+                  <MicIcon className="w-3.5 h-3.5" />
+                )}
+                <span>{transcribing ? "Transcribing..." : "Voice"}</span>
+              </button>
+            )}
+            <span className="text-[11px] leading-snug text-base-content/55">
+              Don&apos;t use AI tools on sensitive or personal information.
+            </span>
+          </div>
 
           {/* View Mode Switcher */}
           <div className="inline-flex items-center p-0.5 border rounded-lg border-base-content/10 bg-base-100/80">

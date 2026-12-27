@@ -51,12 +51,17 @@ const noteSchema = new mongoose.Schema({
     summaryUpdatedAt: {
         type: Date,
         default: null
+    },
+    tags: {
+        type: [String],
+        default: []
     }
 },
     { timestamps: true }
 );
 
 noteSchema.index({ user: 1, isDeleted: 1, isArchived: 1, isPinned: -1, createdAt: -1 });
+noteSchema.index({ user: 1, isDeleted: 1, isArchived: 1, tags: 1 });
 
 const Note = mongoose.model("Note", noteSchema);
 

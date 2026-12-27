@@ -8,6 +8,7 @@ const DEFAULT_INDEX = 'mindvault-notes';
 const SEARCH_SOURCE_FIELDS = [
   'title',
   'content',
+  'tags',
   'isPinned',
   'hasSummary',
   'coverUrl',
@@ -24,6 +25,12 @@ const NOTES_MAPPING_PROPERTIES = {
   hasSummary: { type: 'boolean' },
   title: { type: 'text' },
   content: { type: 'text' },
+  tags: {
+    type: 'text',
+    fields: {
+      keyword: { type: 'keyword' },
+    },
+  },
   coverUrl: { type: 'keyword', index: false },
   attachmentCount: { type: 'integer', index: false },
   createdAt: { type: 'date' },
@@ -32,6 +39,7 @@ const NOTES_MAPPING_PROPERTIES = {
 
 let cachedClient = null;
 let indexReady = false;
+let mappingNeedsTagsReindex = false;
 
 export const getNotesIndexName = () => process.env.ELASTICSEARCH_INDEX || DEFAULT_INDEX;
 
@@ -80,6 +88,17 @@ export const ensureNotesIndex = async () => {
       },
     });
   } else {
+    // Check whether existing index mapping already includes the tags field
+    try {
+      const mappingRes = await client.indices.getMapping({ index });
+      const props = mappingRes?.[index]?.mappings?.properties || {};
+      if (!props.tags) {
+        mappingNeedsTagsReindex = true;
+      }
+    } catch {
+      // Proceed with additive putMapping regardless
+    }
+
     // Keep existing index mapping additive and up to date (zero downtime)
     try {
       await client.indices.putMapping({
@@ -103,6 +122,7 @@ const toDocument = (note) => ({
   hasSummary: Boolean(note.summary),
   title: note.title || '',
   content: note.content || '',
+  tags: Array.isArray(note.tags) ? note.tags : [],
   coverUrl: note.attachments?.[0]?.url || '',
   attachmentCount: note.attachments?.length || 0,
   createdAt: note.createdAt,
@@ -168,7 +188,7 @@ const bulkIndexNotes = async (notes, { refresh = false } = {}) => {
 };
 
 const NOTE_SELECT_FIELDS =
-  'user title content isPinned isArchived isDeleted summary attachments createdAt updatedAt';
+  'user title content tags isPinned isArchived isDeleted summary attachments createdAt updatedAt';
 
 export const reindexAllNotes = async ({ force = true } = {}) => {
   if (!isElasticsearchConfigured()) return 0;
@@ -181,7 +201,7 @@ export const reindexAllNotes = async ({ force = true } = {}) => {
     isArchived: { $ne: true },
   };
 
-  if (!force) {
+  if (!force && !mappingNeedsTagsReindex) {
     const [mongoCount, esCountRes] = await Promise.all([
       Note.countDocuments(activeQuery),
       client.count({
@@ -196,7 +216,9 @@ export const reindexAllNotes = async ({ force = true } = {}) => {
   }
 
   const notes = await Note.find(activeQuery).select(NOTE_SELECT_FIELDS).lean();
-  return bulkIndexNotes(notes, { refresh: force });
+  const indexed = await bulkIndexNotes(notes, { refresh: force || mappingNeedsTagsReindex });
+  mappingNeedsTagsReindex = false;
+  return indexed;
 };
 
 export const reindexNotesForUser = async (userId) => {
@@ -215,26 +237,49 @@ export const reindexNotesForUser = async (userId) => {
  * Fast single-round-trip Elasticsearch search using cached bool filters
  * and a restricted _source payload so callers skip an extra MongoDB fetch.
  */
-export const searchNotesInElasticsearch = async ({ userId, query, limit = 50 }) => {
+export const searchNotesInElasticsearch = async ({
+  userId,
+  query,
+  tag = '',
+  summarizedOnly = false,
+  pinnedOnly = false,
+  imagesOnly = false,
+  limit = 50,
+}) => {
   const client = getElasticsearchClient();
   if (!client) return null;
 
   await ensureNotesIndex();
+  const filters = [
+    { term: { userId: userId.toString() } },
+    { term: { isDeleted: false } },
+  ];
+  if (tag) {
+    filters.push({ term: { 'tags.keyword': tag } });
+  }
+  if (summarizedOnly) {
+    filters.push({ term: { hasSummary: true } });
+  }
+  if (pinnedOnly) {
+    filters.push({ term: { isPinned: true } });
+  }
+  if (imagesOnly) {
+    filters.push({ range: { attachmentCount: { gt: 0 } } });
+  }
+
   const response = await client.search({
     index: getNotesIndexName(),
     size: limit,
     _source: SEARCH_SOURCE_FIELDS,
     query: {
       bool: {
-        filter: [
-          { term: { userId: userId.toString() } },
-          { term: { isDeleted: false } },
-        ],
+        filter: filters,
+        must_not: [{ term: { isArchived: true } }],
         must: [
           {
             multi_match: {
               query,
-              fields: ['title^3', 'content'],
+              fields: ['title^3', 'tags^2', 'content'],
               fuzziness: 'AUTO',
               prefix_length: 1,
               max_expansions: 30,
@@ -257,6 +302,7 @@ export const searchNotesInElasticsearch = async ({ userId, query, limit = 50 }) 
       _id: hit._id,
       title: src.title || '',
       content: src.content || '',
+      tags: Array.isArray(src.tags) ? src.tags : [],
       isPinned: Boolean(src.isPinned),
       hasSummary: Boolean(src.hasSummary),
       coverUrl: src.coverUrl || '',

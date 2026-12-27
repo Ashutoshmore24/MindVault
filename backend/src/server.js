@@ -68,6 +68,10 @@ app.use('/api/notes', notesRoutes);
 app.use('/auth', authRoutes);
 
 if (process.env.NODE_ENV === 'production') {
+  app.get('/privacy', (_req, res) => {
+    res.sendFile(path.join(__dirname, '../../frontend/dist/privacy/index.html'));
+  });
+
   app.use(express.static(path.join(__dirname, '../../frontend/dist')));
 
   const NOINDEX_PREFIXES = [

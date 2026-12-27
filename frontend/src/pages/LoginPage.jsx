@@ -518,6 +518,27 @@ export default function LoginPage({ setUser }) {
                   "Sign In"
                 )}
               </button>
+
+              {mode === "signup" && (
+                <p
+                  className={`text-center text-xs leading-relaxed ${
+                    isDark ? "text-slate-400" : "text-slate-500"
+                  }`}
+                >
+                  MindVault is for users 18 and over. By creating an account, you acknowledge our{" "}
+                  <Link
+                    to="/privacy"
+                    className={`font-medium underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 ${
+                      isDark
+                        ? "text-violet-400 hover:text-violet-300"
+                        : "text-violet-600 hover:text-violet-700"
+                    }`}
+                  >
+                    Privacy Policy
+                  </Link>
+                  .
+                </p>
+              )}
             </form>
 
             {/* Divider */}

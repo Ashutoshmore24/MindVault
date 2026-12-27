@@ -9,10 +9,19 @@ import {
   LANDING_SHOWCASES,
   LANDING_STEPS,
 } from "../src/data/landingContent.js";
+import {
+  PRIVACY_META,
+  PRIVACY_SECTIONS,
+  SITE_INFO,
+  isValidEmailPlaceholderResolved,
+} from "../src/data/privacyContent.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const distIndexPath = path.resolve(__dirname, "../dist/index.html");
+const distDir = path.resolve(__dirname, "../dist");
+const distIndexPath = path.join(distDir, "index.html");
+const distPrivacyDir = path.join(distDir, "privacy");
+const distPrivacyPath = path.join(distPrivacyDir, "index.html");
 
 const escapeHtml = (value = "") =>
   String(value)
@@ -21,6 +30,70 @@ const escapeHtml = (value = "") =>
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 
+const currentYear = new Date().getFullYear();
+const hasRealEmail = isValidEmailPlaceholderResolved(SITE_INFO.contactEmail);
+
+const renderFooterHtml = () => {
+  const emailMarkup = hasRealEmail
+    ? `<a href="mailto:${escapeHtml(SITE_INFO.contactEmail)}" style="color:#94a3b8;text-decoration:none;">${escapeHtml(SITE_INFO.contactEmail)}</a>`
+    : `<span style="color:#94a3b8;">${escapeHtml(SITE_INFO.contactEmail)}</span>`;
+
+  return `
+  <footer style="border-top:1px solid rgba(255,255,255,0.1);padding:40px 24px;color:#94a3b8;font-size:13px;background:#060913;">
+    <div style="max-width:1152px;margin:0 auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:24px;">
+      <div>
+        <a href="/" style="display:inline-flex;align-items:center;gap:8px;text-decoration:none;color:#f8fafc;font-weight:800;font-size:16px;">
+          <img src="/mindvault_logo.webp" alt="MindVault logo" width="28" height="28" style="border-radius:8px;" />
+          <span>MindVault</span>
+        </a>
+        <p style="margin:10px 0 0;line-height:1.6;">${escapeHtml(SITE_INFO.tagline)} A fast, Markdown-first note-taking workspace with voice notes, Gemini AI tools, and typo-tolerant search.</p>
+      </div>
+      <nav aria-label="Product links">
+        <h2 style="margin:0 0 10px;font-size:12px;text-transform:uppercase;letter-spacing:0.08em;color:#e2e8f0;">Product</h2>
+        <ul style="list-style:none;padding:0;margin:0;line-height:2;">
+          <li><a href="/#features" style="color:#94a3b8;text-decoration:none;">Features</a></li>
+          <li><a href="/#how-it-works" style="color:#94a3b8;text-decoration:none;">How it works</a></li>
+          <li><a href="/#faq" style="color:#94a3b8;text-decoration:none;">FAQ</a></li>
+        </ul>
+      </nav>
+      <nav aria-label="Account links">
+        <h2 style="margin:0 0 10px;font-size:12px;text-transform:uppercase;letter-spacing:0.08em;color:#e2e8f0;">Account</h2>
+        <ul style="list-style:none;padding:0;margin:0;line-height:2;">
+          <li><a href="/login" style="color:#94a3b8;text-decoration:none;">Sign In</a></li>
+          <li><a href="/login?mode=signup" style="color:#94a3b8;text-decoration:none;">Sign Up</a></li>
+        </ul>
+      </nav>
+      <nav aria-label="Legal links">
+        <h2 style="margin:0 0 10px;font-size:12px;text-transform:uppercase;letter-spacing:0.08em;color:#e2e8f0;">Legal</h2>
+        <ul style="list-style:none;padding:0;margin:0;line-height:2;">
+          <li><a href="/privacy" style="color:#94a3b8;text-decoration:none;">Privacy Policy</a></li>
+        </ul>
+      </nav>
+      <nav aria-label="Connect links">
+        <h2 style="margin:0 0 10px;font-size:12px;text-transform:uppercase;letter-spacing:0.08em;color:#e2e8f0;">Connect</h2>
+        <ul style="list-style:none;padding:0;margin:0;line-height:2;">
+          <li><a href="${escapeHtml(SITE_INFO.githubUrl)}" target="_blank" rel="noopener noreferrer" style="color:#94a3b8;text-decoration:none;">GitHub</a></li>
+          <li>${emailMarkup}</li>
+        </ul>
+      </nav>
+    </div>
+    <div style="max-width:1152px;margin:28px auto 0;padding-top:20px;border-top:1px solid rgba(255,255,255,0.08);display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;font-size:12px;color:#64748b;">
+      <span>&copy; ${currentYear} ${escapeHtml(SITE_INFO.name)}. ${escapeHtml(SITE_INFO.tagline)}</span>
+      <span>Built with transparency—no ads or tracking cookies.</span>
+    </div>
+  </footer>`;
+};
+
+const baseTemplate = fs.readFileSync(distIndexPath, "utf8");
+const rootTarget = '<div id="root"></div>';
+
+if (!baseTemplate.includes(rootTarget)) {
+  throw new Error('Could not find <div id="root"></div> in dist/index.html for pre-rendering.');
+}
+
+// =========================================================
+// 1. Pre-render Landing Page (/) -> dist/index.html
+// =========================================================
 const faqJsonLd = {
   "@context": "https://schema.org",
   "@type": "FAQPage",
@@ -81,7 +154,7 @@ const faqHtml = LANDING_FAQ.map(
     </details>`
 ).join("\n");
 
-const prerenderedHtml = `
+const landingPrerenderedHtml = `
 <div style="min-height:100vh;background:#060913;color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
   <header style="border-bottom:1px solid rgba(255,255,255,0.1);padding:16px 24px;">
     <div style="max-width:1152px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;">
@@ -131,28 +204,146 @@ const prerenderedHtml = `
       <a href="/login?mode=signup" style="display:inline-block;background:linear-gradient(135deg,#7c3aed,#2563eb);color:#ffffff;padding:12px 28px;border-radius:12px;text-decoration:none;font-weight:600;">Create Free Account</a>
     </section>
   </main>
-  <footer style="border-top:1px solid rgba(255,255,255,0.1);padding:24px;text-align:center;font-size:13px;color:#94a3b8;">
-    &copy; ${new Date().getFullYear()} MindVault. Capture. Organize. Remember.
-  </footer>
+  ${renderFooterHtml()}
 </div>`.trim();
 
-let html = fs.readFileSync(distIndexPath, "utf8");
-const target = '<div id="root"></div>';
-
-if (!html.includes(target)) {
-  throw new Error('Could not find <div id="root"></div> in dist/index.html for pre-rendering.');
-}
-
-// Replace root markup
-html = html.replace(target, `<div id="root">${prerenderedHtml}</div>`);
-
-// Inject FAQPage JSON-LD generated from the exact same LANDING_FAQ array
+let landingHtml = baseTemplate.replace(rootTarget, `<div id="root">${landingPrerenderedHtml}</div>`);
 const faqScriptTag = `<script type="application/ld+json" id="faq-json-ld">${JSON.stringify(faqJsonLd)}</script>`;
-if (html.includes('id="faq-json-ld"')) {
-  html = html.replace(/<script type="application\/ld\+json" id="faq-json-ld">[\s\S]*?<\/script>/, faqScriptTag);
+if (landingHtml.includes('id="faq-json-ld"')) {
+  landingHtml = landingHtml.replace(/<script type="application\/ld\+json" id="faq-json-ld">[\s\S]*?<\/script>/, faqScriptTag);
 } else {
-  html = html.replace("</head>", `  ${faqScriptTag}\n  </head>`);
+  landingHtml = landingHtml.replace("</head>", `  ${faqScriptTag}\n  </head>`);
 }
 
-fs.writeFileSync(distIndexPath, html, "utf8");
+fs.writeFileSync(distIndexPath, landingHtml, "utf8");
 console.log("Pre-rendered full Vault landing page + FAQPage JSON-LD into dist/index.html");
+
+// =========================================================
+// 2. Pre-render Privacy Policy (/privacy) -> dist/privacy/index.html
+// =========================================================
+const renderPrivacyBlock = (block) => {
+  if (block.type === "p") {
+    return `<p style="margin:0 0 12px;line-height:1.7;color:#cbd5e1;">${escapeHtml(block.text)}</p>`;
+  }
+  if (block.type === "ul") {
+    return `<ul style="margin:0 0 12px;padding-left:20px;line-height:1.7;color:#cbd5e1;">${block.items
+      .map((item) => `<li style="margin-bottom:6px;">${escapeHtml(item)}</li>`)
+      .join("")}</ul>`;
+  }
+  if (block.type === "table") {
+    const thead = block.headers
+      .map(
+        (h) =>
+          `<th style="text-align:left;padding:10px 12px;border-bottom:1px solid rgba(255,255,255,0.12);color:#f1f5f9;">${escapeHtml(h)}</th>`
+      )
+      .join("");
+    const tbody = block.rows
+      .map(
+        (row) =>
+          `<tr>${row
+            .map(
+              (cell, cIdx) =>
+                `<td style="vertical-align:top;padding:10px 12px;border-bottom:1px solid rgba(255,255,255,0.08);line-height:1.6;color:${cIdx === 0 ? "#f8fafc" : "#cbd5e1"};font-weight:${cIdx === 0 ? "600" : "400"};">${escapeHtml(cell)}</td>`
+            )
+            .join("")}</tr>`
+      )
+      .join("");
+    return `<div style="overflow-x:auto;margin:12px 0;border:1px solid rgba(255,255,255,0.12);border-radius:12px;"><table style="width:100%;border-collapse:collapse;font-size:14px;"><thead><tr>${thead}</tr></thead><tbody>${tbody}</tbody></table></div>`;
+  }
+  if (block.type === "callout") {
+    return `<div style="margin:12px 0;padding:14px 16px;border:1px solid rgba(245,158,11,0.35);border-radius:12px;background:rgba(245,158,11,0.1);color:#fde68a;font-size:14px;line-height:1.6;"><strong>${escapeHtml(block.title)}:</strong> ${escapeHtml(block.text)}</div>`;
+  }
+  if (block.type === "contact") {
+    const emailPart = hasRealEmail
+      ? `<a href="mailto:${escapeHtml(block.email)}" style="color:#a78bfa;font-weight:600;">${escapeHtml(block.email)}</a>`
+      : `<strong>${escapeHtml(block.email)}</strong>`;
+    return `<p style="margin:0;line-height:1.7;color:#cbd5e1;">${escapeHtml(block.prefix)}${emailPart}</p>`;
+  }
+  return "";
+};
+
+const tocHtml = PRIVACY_SECTIONS.map(
+  (s, idx) =>
+    `<li style="margin-bottom:6px;"><a href="#${escapeHtml(s.id)}" style="color:#a78bfa;text-decoration:none;">${String(idx + 1).padStart(2, "0")}. ${escapeHtml(s.title)}</a></li>`
+).join("\n");
+
+const privacySectionsHtml = PRIVACY_SECTIONS.map(
+  (s, idx) =>
+    `<section id="${escapeHtml(s.id)}" style="margin-bottom:24px;padding:24px;border:1px solid rgba(255,255,255,0.1);border-radius:16px;background:#0d1424;">
+      <h2 style="margin:0 0 12px;font-size:22px;font-weight:700;color:#f8fafc;">${String(idx + 1).padStart(2, "0")}. ${escapeHtml(s.title)}</h2>
+      ${s.blocks.map(renderPrivacyBlock).join("\n")}
+    </section>`
+).join("\n");
+
+const privacyPrerenderedHtml = `
+<div style="min-height:100vh;background:#060913;color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  <header style="border-bottom:1px solid rgba(255,255,255,0.1);padding:16px 24px;">
+    <div style="max-width:1152px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;">
+      <a href="/" style="display:flex;align-items:center;gap:10px;text-decoration:none;color:#f8fafc;font-weight:800;font-size:20px;">
+        <img src="/mindvault_logo.webp" alt="MindVault logo" width="36" height="36" style="border-radius:10px;" />
+        <span>MindVault</span>
+      </a>
+      <nav aria-label="Primary navigation" style="display:flex;gap:16px;align-items:center;">
+        <a href="/login" style="color:#cbd5e1;text-decoration:none;font-size:14px;">Sign In</a>
+        <a href="/login?mode=signup" style="background:linear-gradient(135deg,#7c3aed,#2563eb);color:#ffffff;padding:8px 16px;border-radius:10px;text-decoration:none;font-size:14px;font-weight:600;">Sign Up</a>
+      </nav>
+    </div>
+  </header>
+  <main style="max-width:960px;margin:0 auto;padding:48px 24px;">
+    <p style="margin:0 0 12px;"><a href="/" style="color:#94a3b8;text-decoration:none;font-size:14px;">&larr; Back to home</a></p>
+    <p style="margin:0 0 12px;font-size:13px;font-weight:600;color:#6ee7b7;">Last updated: ${escapeHtml(PRIVACY_META.lastUpdated)}</p>
+    <h1 style="margin:0 0 16px;font-size:40px;line-height:1.15;font-weight:800;color:#f8fafc;">Privacy Policy</h1>
+    <p style="margin:0 0 28px;font-size:16px;line-height:1.65;color:#94a3b8;">${escapeHtml(PRIVACY_META.intro)}</p>
+    <nav aria-label="Table of contents" style="margin-bottom:28px;padding:20px;border:1px solid rgba(255,255,255,0.1);border-radius:16px;background:#0d1424;">
+      <h2 style="margin:0 0 10px;font-size:12px;text-transform:uppercase;letter-spacing:0.08em;color:#e2e8f0;">Table of contents</h2>
+      <ol style="margin:0;padding-left:0;list-style:none;font-size:14px;">${tocHtml}</ol>
+    </nav>
+    <article>${privacySectionsHtml}</article>
+  </main>
+  ${renderFooterHtml()}
+</div>`.trim();
+
+const escTitle = escapeHtml(PRIVACY_META.title);
+const escDesc = escapeHtml(PRIVACY_META.description);
+const escCanonical = escapeHtml(PRIVACY_META.canonical);
+
+let privacyHtml = baseTemplate
+  .replace(/<title>[\s\S]*?<\/title>/, `<title>${escTitle}</title>`)
+  .replace(
+    /<meta\s+name="description"\s+content="[\s\S]*?"\s*\/>/,
+    `<meta name="description" content="${escDesc}" />`
+  )
+  .replace(
+    /<link\s+rel="canonical"\s+href="[^"]*"\s*\/>/,
+    `<link rel="canonical" href="${escCanonical}" />`
+  )
+  .replace(
+    /<meta\s+property="og:url"\s+content="[^"]*"\s*\/>/,
+    `<meta property="og:url" content="${escCanonical}" />`
+  )
+  .replace(
+    /<meta\s+property="og:title"\s+content="[^"]*"\s*\/>/,
+    `<meta property="og:title" content="${escTitle}" />`
+  )
+  .replace(
+    /<meta\s+property="og:description"\s+content="[\s\S]*?"\s*\/>/,
+    `<meta property="og:description" content="${escDesc}" />`
+  )
+  .replace(
+    /<meta\s+name="twitter:url"\s+content="[^"]*"\s*\/>/,
+    `<meta name="twitter:url" content="${escCanonical}" />`
+  )
+  .replace(
+    /<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/>/,
+    `<meta name="twitter:title" content="${escTitle}" />`
+  )
+  .replace(
+    /<meta\s+name="twitter:description"\s+content="[\s\S]*?"\s*\/>/,
+    `<meta name="twitter:description" content="${escDesc}" />`
+  )
+  .replace(/\s*<!-- Structured Data \(JSON-LD\) -->\s*<script type="application\/ld\+json">[\s\S]*?<\/script>/, "")
+  .replace(rootTarget, `<div id="root">${privacyPrerenderedHtml}</div>`);
+
+fs.mkdirSync(distPrivacyDir, { recursive: true });
+fs.writeFileSync(distPrivacyPath, privacyHtml, "utf8");
+console.log("Pre-rendered Privacy Policy page into dist/privacy/index.html");
