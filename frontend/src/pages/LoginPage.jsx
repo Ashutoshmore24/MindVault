@@ -202,7 +202,7 @@ export default function LoginPage({ setUser }) {
         <div className="relative hidden p-3 lg:flex lg:items-center lg:justify-center">
           <div className="relative w-full h-full min-h-[580px] overflow-hidden rounded-2xl shadow-lg">
             <img
-              src="/login_reference.webp"
+              src="/login_reference.png"
               alt="MindVault — Your Notes, Ideas & Knowledge All in One Place"
               width="837"
               height="645"
