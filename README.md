@@ -1,4 +1,4 @@
- <div align="center">
+<div align="center">
 
 <img src="frontend/public/mindvault_logo.png" alt="MindVault Logo" width="100" />
 
@@ -6,37 +6,74 @@
 
 ### Your thoughts. Your space. Your knowledge.
 
-Capture ideas, organize notes, save memories, and find everything when you need it.
+Capture ideas in Markdown or voice, organize with tags, pin, archive, and find everything when you need it.
 
-**[Live Demo](https://mindvault-0kwn.onrender.com)** · **[Report Issue or Give Feedback](https://github.com/Ashutoshmore24/MindVault/issues)**
+**[Live Demo](https://mindvault-0kwn.onrender.com)** · **[Send Feedback](https://docs.google.com/forms/d/e/1FAIpQLSfIcuydLta9A_ul_x99cbdLkujeKpptnpovGOy5jZ0WsGay4A/viewform?usp=publish-editor)** · **[Report Issue](https://github.com/Ashutoshmore24/MindVault/issues)**
 
 </div>
 
 ---
 
-## ✨ About MindVault 
+## ✨ About MindVault
 
-MindVault is a personal knowledge space designed to keep your thoughts organized and accessible.
-
-Whether it's a quick idea, an important note, an image, or something worth remembering, MindVault helps you capture it, manage it, and find it effortlessly.
+MindVault is a personal note-taking workspace designed to keep your thoughts organized, searchable, and portable. Version 1.0 brings together rich Markdown editing, voice transcription, Gemini AI helpers, tags, combinable filters, sorting, local draft autosave, and Markdown/PDF exports in one responsive web app.
 
 ## 🚀 Features
 
-- **Smart Notes** — Create, edit, pin, archive, and organize your notes with **Load More** pagination.
-- **Rich Markdown Editor** — Format notes with headings, checklists, lists, code blocks, links, and live preview.
-- **Voice-to-Note** — Record audio directly in the editor and transcribe it into note content with Gemini.
-- **AI Grammar Correction** — Fix spelling and grammar for both title and description in one click (with Undo).
-- **AI Title Suggestions** — Generate meaningful titles from your note descriptions.
-- **AI Summaries** — Turn lengthy notes into concise, meaningful summaries.
-- **Instant Search** — Find notes quickly with typo-tolerant Elasticsearch fuzzy search (automatic MongoDB fallback).
-- **Image Attachments** — Attach up to 5 images per note (5 MB each, 15 MB total per upload) via Cloudinary.
-- **Archive** — Move notes out of your main vault without deleting them; unarchive anytime.
-- **Recycle Bin** — Soft-delete notes, restore them, or remove them permanently.
-- **Secure Authentication** — Email & password (strict email verification required), Google, or GitHub OAuth, plus forgot/reset password and per-IP auth rate limiting.
-- **Transactional Email Delivery** — Brevo API integration for email verification, password reset links, password-change security alerts, and 5-day account deletion notices.
-- **Rolling 24-Hour Usage Limits** — MongoDB TTL-backed per-user quotas to protect email delivery and media storage.
-- **Responsive Design & Mobile Menu** — Adaptive split-screen auth, mobile hamburger navigation drawer, smooth animations, and instant dark/light mode switching.
-- **Privacy Controls** — Export your vault as JSON and manage account deletion with a 5-day grace period.
+- **Smart Notes & Organization** — Create, edit, pin, archive, soft-delete (Recycle Bin), restore, and paginate notes with **Load More**.
+- **Tags** — Add up to 5 lowercase tags per note (max 20 characters each, no duplicates), validated on both frontend and backend.
+- **Combinable Filters & Sorting** — Filter by **Pinned**, **Summarized**, **With images**, and clickable `#tag` chips (with live counts from `GET /api/notes/tags`). Sort by **Created date**, **Updated date**, or **Title (A–Z)** while keeping pinned notes first—works with search and pagination.
+- **Rich Markdown Editor** — Headings, checklists, lists, tables, blockquotes, links, fenced code blocks, and Write / Split / Preview modes.
+- **Draft Autosave** — Unsaved create and edit drafts are autosaved locally in `localStorage` per user and per note, with **Restore** / **Discard** prompts, cleared automatically on save, sign-out, or account deletion.
+- **Download as Markdown or PDF** — Download the last saved version of any note as `.md` (safe filename) or open a clean print view to save as PDF (always light print theme, hidden app chrome, images and code blocks contained within the page).
+- **Voice-to-Note** — Record audio inside the editor and transcribe directly into note content with Gemini (unpaid tier).
+- **AI Writing Tools** — One-click **AI Summaries**, **Fix Grammar** (title + content with Undo), and **Suggest Title**.
+- **Typo-Tolerant Search** — Debounced Elasticsearch fuzzy search across titles, tags, and content with automatic MongoDB fallback.
+- **Image Attachments** — Up to 5 images per note (5 MB each, 15 MB total per upload) via Cloudinary.
+- **Authentication & Email Delivery** — Email & password (strict verification required), Google & GitHub OAuth, forgot/reset password, and Brevo transactional emails.
+- **Usage Limits & Rate Limiting** — Rolling 24-hour per-user quotas (atomic MongoDB buckets) and Upstash Redis rate limiting.
+- **Privacy & Legal** — Public `/privacy` page, reusable footer with GitHub and Google Forms Feedback link, JSON data export, and 5-day account deletion grace period.
+- **Responsive UI** — Mobile hamburger drawer, smooth animations with `prefers-reduced-motion` support, and instant dark/light mode.
+
+## 📸 Screenshots
+
+| Dashboard (Dark Theme) | Rich Markdown Editor (Split View) |
+|---|---|
+| ![MindVault Dashboard](frontend/public/screenshots/dashboard.webp) | ![MindVault Split Markdown Editor](frontend/public/screenshots/editor-split.webp) |
+
+| AI Summary View | Typo-Tolerant Fuzzy Search |
+|---|---|
+| ![MindVault AI Summary](frontend/public/screenshots/ai-summary.webp) | ![MindVault Fuzzy Search](frontend/public/screenshots/search-typo.webp) |
+
+<div align="center">
+
+<img src="frontend/public/screenshots/mobile-dashboard.webp" alt="MindVault Mobile Dashboard" width="280" />
+
+</div>
+
+## 🏷️ Version 1.0
+
+**MindVault v1.0.0** marks the first complete release of the core product:
+
+- Public **Vault** landing page (`/`) and pre-rendered **Privacy Policy** (`/privacy`) with `sitemap.xml` and `robots.txt`.
+- Full note lifecycle: create, edit, pin, archive, Recycle Bin, restore, and permanent delete.
+- **Tags** (max 5/note, 20 chars, lowercase, no duplicates) indexed in MongoDB and Elasticsearch and included in JSON export.
+- **Combinable filters & sorting** (`updated`, `created`, `title`, pinned-first) synced to URL query parameters.
+- **Local draft autosave** per user and per note with Restore / Discard prompts and cleanup on save/sign-out.
+- **Note exports** in Markdown (`.md`) and clean Save-as-PDF print view using the last saved version.
+- **Gemini AI** tools (summaries, grammar fix, title suggestion, voice transcription) with explicit unpaid-tier disclosure and sensitive-data warnings beside AI controls.
+- **18+ eligibility notice** on signup and in the privacy policy.
+- **Google Forms Feedback** links in the site footer and Profile page.
+- Automated backend tests (`node:test`) covering tag validation, filtering, sorting, search, export, and ownership checks.
+
+## 🔮 Future Scope
+
+- Shareable read-only note links or collaborative workspaces.
+- Bulk actions (archive, tag, or delete multiple notes at once).
+- Folders / notebooks or nested collections alongside tags.
+- Full-vault export as a ZIP of Markdown files (in addition to JSON).
+- Offline-first editing with background sync.
+- Optional paid Gemini API tier or bring-your-own-key mode for private AI processing.
 
 ## 🛠️ Built With
 
@@ -44,73 +81,62 @@ Whether it's a quick idea, an important note, an image, or something worth remem
 |---|---|
 | React 19 | Node.js & Express |
 | Vite 8 | MongoDB & Mongoose |
-| Tailwind CSS | Passport.js |
-| DaisyUI | Elasticsearch |
-| React Router | Upstash Redis |
-| Axios | Cloudinary |
-| Lucide React | Google Gemini AI |
-| React Markdown | Brevo Email API |
+| Tailwind CSS & DaisyUI | Passport.js (Local, Google, GitHub) |
+| React Router | Elasticsearch (fuzzy search) |
+| Axios | Upstash Redis (rate limiting) |
+| Lucide React | Cloudinary (image storage) |
+| React Markdown + remark-gfm | Google Gemini AI (`@google/genai`) |
+| React Hot Toast | Brevo Email API |
 
 ## 🛡️ Usage Limits (Rolling 24-Hour Window)
 
-Per-user quotas are tracked with MongoDB TTL records (`UsageEvent`) using an exact rolling 24-hour window and return `429` with `Retry-After` headers when exceeded:
+Per-user quotas use atomic single-document MongoDB buckets (`usage_buckets`, 24h TTL) and return `429` with `Retry-After` headers when exceeded:
 
 | Action | Limit | Cooldown / Extra Rules |
 |---|---|---|
 | Email verification / resend | 3 / day | 60-second cooldown (signup counts as #1) |
 | Forgot password emails | 3 / day | 5-minute cooldown |
 | Password reset | — | 30-min token expiry; invalidated after 3 failed attempts |
-| Password changes | 3 / day | Checked before hashing; refunded if save fails |
+| Password changes | 3 / day | Other active sessions revoked after change |
 | Account deletion requests | 1 / day | 5-day cancellation grace period |
 | Profile picture uploads | 3 / day | 5 MB max per image |
 | Notes with image attachments | 5 / day | Up to 5 images/note, 5 MB/image, 15 MB total per upload |
+| AI requests | 20 / day | Shared across summarize, grammar, title, and voice; refunded on error |
 
 ## 🏗️ Project Structure
 
 ```text
 MindVault/
 ├── backend/
-│   └── src/
-│       ├── auth/
-│       ├── config/
-│       │   └── email.js           # Brevo transactional email service
-│       ├── controllers/
-│       ├── middleware/
-│       │   ├── authRateLimiter.js # Per-IP sliding-window limiter for auth routes
-│       │   └── upload.js          # Multer validation (5 MB/image, 15 MB total)
-│       ├── models/
-│       │   ├── AuthToken.js       # SHA-256 hashed TTL tokens (verify & reset)
-│       │   └── UsageEvent.js      # Rolling 24-hour per-user usage events (TTL)
-│       ├── routes/
-│       ├── utils/
-│       │   ├── accountCleanup.js  # 5-day deletion grace period cleanup
-│       │   ├── authTokens.js      # Token issuance, cooldown & attempt lockouts
-│       │   └── usageLimits.js     # Rolling 24h limit evaluation & refunds
-│       └── server.js
+│   ├── src/
+│   │   ├── auth/                # Passport Local, Google, GitHub strategies
+│   │   ├── config/              # DB, Cloudinary, Elasticsearch, Gemini, Brevo, Upstash
+│   │   ├── controllers/         # Auth & Notes controllers
+│   │   ├── middleware/          # Rate limiters & Multer upload validation
+│   │   ├── models/              # User, Note, AuthToken, UsageEvent
+│   │   ├── routes/              # /auth and /api/notes routes
+│   │   ├── utils/               # tags, authTokens, usageLimits, accountCleanup
+│   │   └── server.js
+│   └── test/                    # node:test suites (tags, filters, sorting, ownership)
 │
 ├── frontend/
-│   ├── public/
+│   ├── public/screenshots/      # Product screenshots (WebP)
+│   ├── scripts/prerender.mjs    # Pre-renders / and /privacy into dist/
 │   └── src/
-│       ├── components/
-│       ├── lib/
-│       ├── pages/
-│       │   ├── ArchivePage.jsx
-│       │   ├── VerifyEmailPage.jsx
-│       │   ├── ForgotPasswordPage.jsx
-│       │   └── ResetPasswordPage.jsx
-│       └── App.jsx
+│       ├── components/          # Navbar, NoteCard, TagInput, SiteFooter, RichMarkdownEditor
+│       ├── data/                # landingContent.js, privacyContent.js
+│       ├── lib/                 # axios, drafts, noteExport, seo, themeContext, utils
+│       └── pages/               # Landing, Home, Create, NoteDetail, Archive, Trash, Profile, Auth, Privacy
 │
-├── .github/
 ├── package.json
 └── README.md
 ```
-## Architecture Diagram :
+
+## Architecture Diagram
+
 <img width="1562" height="1449" alt="Architecture_diag" src="https://github.com/user-attachments/assets/226e8b96-e243-4ae2-aac3-31f32a469828" />
 
-
-## ⚡ Getting Started
-
-Want to run MindVault locally? Let's get started.
+## ⚡ Getting Started (Local Setup)
 
 **1. Clone the repository**
 
@@ -128,81 +154,63 @@ npm install --prefix frontend
 
 **3. Configure environment variables**
 
-Create a `.env` file inside the `backend` directory.
+Create `backend/.env` and add the variables from the table below. Required for local use: `PORT`, `SESSION_SECRET`, `CLIENT_URL`, and `MONGO_URL`. Optional integrations fall back cleanly when unset (MongoDB search when Elasticsearch is unset; console verification/reset links in dev when Brevo is unset).
 
-Add the required credentials for MongoDB, session authentication, Cloudinary and other integrations.
-
-See the environment variable reference below.
-
-**4. Start the application**
-
-Open two terminals.
-
-Backend:
+**4. Run tests, lint, and build**
 
 ```bash
-npm run dev --prefix backend
+npm test --prefix backend
+npm run lint --prefix frontend
+npm run build --prefix frontend
 ```
 
-Frontend:
+**5. Start the development servers**
+
+Open two terminals:
 
 ```bash
+# Terminal 1 — Backend
+npm run dev --prefix backend
+
+# Terminal 2 — Frontend
 npm run dev --prefix frontend
 ```
 
-**5. Open MindVault**
+**6. Open MindVault**
 
-Visit `http://localhost:5173` and start organizing your thoughts!
+Visit `http://localhost:5173`.
 
 ## 🔐 Environment Variables
 
-The backend uses environment variables for configuration.
-
 | Variable | Purpose |
 |---|---|
-| `PORT` | Backend server port |
-| `SESSION_SECRET` | Session security |
-| `CLIENT_URL` | Frontend URL |
-| `MONGO_URL` | MongoDB connection |
-| `GOOGLE_CLIENT_ID` | Google authentication |
-| `GOOGLE_CLIENT_SECRET` | Google authentication |
-| `GITHUB_CLIENT_ID` | GitHub authentication |
-| `GITHUB_CLIENT_SECRET` | GitHub authentication |
-| `CLOUDINARY_CLOUD_NAME` | Media storage |
-| `CLOUDINARY_API_KEY` | Cloudinary access |
-| `CLOUDINARY_API_SECRET` | Cloudinary access |
-| `UPSTASH_REDIS_REST_URL` | Rate limiting |
-| `UPSTASH_REDIS_REST_TOKEN` | Rate limiting |
-| `ELASTICSEARCH_NODE` | Smart search |
-| `ELASTICSEARCH_API_KEY` | Search authentication |
-| `GEMINI_API_KEY` | AI summaries, grammar fixes, title suggestions & voice transcription |
+| `PORT` | Backend server port (default `5000`) |
+| `SESSION_SECRET` | Session cookie signing secret |
+| `CLIENT_URL` | Frontend origin URL (e.g. `http://localhost:5173`) |
+| `MONGO_URL` | MongoDB connection string |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Optional Google OAuth 2.0 |
+| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | Optional GitHub OAuth 2.0 |
+| `CLOUDINARY_CLOUD_NAME` / `CLOUDINARY_API_KEY` / `CLOUDINARY_API_SECRET` | Optional image uploads |
+| `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | Optional Redis rate limiting |
+| `ELASTICSEARCH_NODE` / `ELASTICSEARCH_API_KEY` | Optional fuzzy search |
+| `GEMINI_API_KEY` | Optional AI summaries, grammar, titles, voice transcription |
 | `GEMINI_MODEL` | Optional Gemini model override (defaults to `gemini-3.5-flash-lite`) |
 | `BREVO_API_KEY` | Transactional email delivery via Brevo API |
-| `EMAIL_FROM` | Verified sender email address in Brevo |
-| `EMAIL_FROM_NAME` | Sender display name (defaults to `MindVault`) |
+| `EMAIL_FROM` / `EMAIL_FROM_NAME` | Verified sender email and display name |
 
-Some integrations are optional. MindVault supports MongoDB-based Standard search when Elasticsearch is not configured. When `BREVO_API_KEY` or `EMAIL_FROM` is unset in local development, verification and password-reset links are printed to the backend console instead of sending live emails (production returns `503`).
-
-**Important:** Never commit your `.env` file or expose your API credentials.
+**Important:** Never commit your `.env` file or expose API credentials.
 
 ## ☁️ Deployment
 
-MindVault supports deployment through:
-
-**Render** — Full-stack application hosting.
-
-
-GitHub Actions automates frontend validation, build checks and deployment triggers.
+MindVault is deployed on **Render** (`https://mindvault-0kwn.onrender.com`). The build runs `npm run build` (which installs backend + frontend deps, builds Vite, and pre-renders `/` and `/privacy` into `frontend/dist`).
 
 ## 🤝 Contributing
 
-Have an idea to make MindVault better?
-
-Contributions, suggestions and bug reports are always welcome.
+Contributions, suggestions, and bug reports are welcome.
 
 1. Fork the repository.
 2. Create a new branch.
-3. Make your changes.
+3. Make your changes and run tests/build.
 4. Submit a Pull Request.
 
 ## 📜 License

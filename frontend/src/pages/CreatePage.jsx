@@ -11,6 +11,14 @@ import {
 } from 'lucide-react'
 import toast from 'react-hot-toast'; 
 import api from '../lib/axios';
+import {
+  clearDraft,
+  formatDraftTime,
+  getDraftKey,
+  hasDraftChanges,
+  readDraft,
+  saveDraft,
+} from '../lib/drafts';
 import Navbar from '../components/Navbar';
 import RichMarkdownEditor from '../components/RichMarkdownEditor';
 import TagInput from '../components/TagInput';
@@ -40,10 +48,50 @@ export default function CreatePage({ user, setUser }) {
   const [fixingGrammar, setFixingGrammar] = React.useState(false);
   const [suggestingTitle, setSuggestingTitle] = React.useState(false);
   const [previousDraft, setPreviousDraft] = React.useState(null);
+  const userId = user?.id || user?._id || null;
+  const draftKey = getDraftKey(userId);
+  const [pendingDraft, setPendingDraft] = React.useState(() => {
+    const existing = readDraft(draftKey);
+    return existing && hasDraftChanges(existing, { title: "", content: "", tags: [] })
+      ? existing
+      : null;
+  });
+  const [draftSavedAt, setDraftSavedAt] = React.useState(null);
 
   const fileInputRef = useRef(null);
   const selectedImagesRef = useRef([]);
   const navigate = useNavigate();
+
+  // Debounced autosave to localStorage (paused while Restore/Discard banner awaits choice)
+  useEffect(() => {
+    if (!draftKey || pendingDraft || loading) return undefined;
+    const isEmpty = !title && !content && tags.length === 0;
+    const timer = window.setTimeout(() => {
+      if (isEmpty) {
+        clearDraft(draftKey);
+        setDraftSavedAt(null);
+      } else if (saveDraft(draftKey, { title, content, tags })) {
+        setDraftSavedAt(Date.now());
+      }
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [draftKey, pendingDraft, loading, title, content, tags]);
+
+  const handleRestoreDraft = () => {
+    if (!pendingDraft) return;
+    setTitle(pendingDraft.title);
+    setContent(pendingDraft.content);
+    setTags(pendingDraft.tags);
+    setPendingDraft(null);
+    toast.success("Draft restored.");
+  };
+
+  const handleDiscardDraft = () => {
+    clearDraft(draftKey);
+    setPendingDraft(null);
+    setDraftSavedAt(null);
+    toast.success("Draft discarded.");
+  };
 
   useEffect(() => {
     selectedImagesRef.current = selectedImages;
@@ -191,6 +239,8 @@ export default function CreatePage({ user, setUser }) {
         });
       }
 
+      clearDraft(draftKey);
+      setDraftSavedAt(null);
       toast.success("Note created successfully!");
       navigate("/");
     } catch (error) {
@@ -221,9 +271,16 @@ export default function CreatePage({ user, setUser }) {
           <div className="border shadow-sm card rounded-2xl bg-base-100/85 backdrop-blur-md border-base-content/10 mv-fade-up">
             <div className="p-4 sm:p-8 card-body">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-                <h2 className="text-xl font-bold tracking-tight sm:text-2xl card-title">
-                  Create New Note
-                </h2>
+                <div>
+                  <h2 className="text-xl font-bold tracking-tight sm:text-2xl card-title">
+                    Create New Note
+                  </h2>
+                  {draftSavedAt && !pendingDraft && (
+                    <p className="mt-0.5 text-[11px] text-base-content/50" role="status" aria-live="polite">
+                      Draft saved locally · {formatDraftTime(draftSavedAt)}
+                    </p>
+                  )}
+                </div>
 
                 <div className="flex flex-col items-start gap-1 sm:items-end">
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -269,6 +326,33 @@ export default function CreatePage({ user, setUser }) {
                       ? "Fixing grammar in title and description..."
                       : "Generating a title from your description..."}
                   </p>
+                </div>
+              )}
+
+              {pendingDraft && (
+                <div
+                  role="status"
+                  className="flex flex-wrap items-center justify-between gap-3 p-3 mb-4 text-xs border rounded-xl border-amber-500/35 bg-amber-500/10 text-base-content mv-slide-down"
+                >
+                  <span>
+                    Unsaved draft found from <strong>{formatDraftTime(pendingDraft.updatedAt)}</strong>.
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleRestoreDraft}
+                      className="h-7 min-h-7 px-3 btn btn-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 border-none"
+                    >
+                      Restore
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDiscardDraft}
+                      className="h-7 min-h-7 px-3 btn btn-xs btn-ghost text-base-content/80"
+                    >
+                      Discard
+                    </button>
+                  </div>
                 </div>
               )}
 
