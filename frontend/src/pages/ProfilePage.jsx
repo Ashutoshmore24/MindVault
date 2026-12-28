@@ -16,6 +16,7 @@ import {
   LoaderIcon,
   LogOutIcon,
   MailIcon,
+  MessageSquareIcon,
   MoonIcon,
   PencilIcon,
   SaveIcon,
@@ -29,9 +30,11 @@ import {
 } from "lucide-react";
 import Navbar from "../components/Navbar";
 import api from "../lib/axios";
+import { clearUserDrafts } from "../lib/drafts";
 import { useTheme } from "../lib/themeContext";
 import { formatDate, stripMarkdown } from "../lib/utils";
 import { useDocumentSeo } from "../lib/seo";
+import { SITE_INFO } from "../data/privacyContent";
 
 const getFirstValue = (value) => (Array.isArray(value) ? value[0] : value) || "";
 
@@ -262,6 +265,7 @@ export default function ProfilePage({ user, setUser }) {
           password: deletePassword,
         },
       });
+      clearUserDrafts(user?.id || user?._id);
       sessionStorage.removeItem("logged-in-toast");
       setUser(null);
       toast.success("Account scheduled for permanent deletion in 5 days.", { duration: 5000 });
@@ -279,6 +283,7 @@ export default function ProfilePage({ user, setUser }) {
   const handleLogout = async () => {
     try {
       await api.get("/auth/logout");
+      clearUserDrafts(user?.id || user?._id);
       sessionStorage.removeItem("logged-in-toast");
       setUser(null);
       toast.success("Logged out securely");
@@ -719,6 +724,26 @@ export default function ProfilePage({ user, setUser }) {
                       )}
                       Export JSON
                     </button>
+                  </div>
+
+                  <div className="my-0 divider" />
+
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <p className="font-medium text-base-content">Send Feedback</p>
+                      <p className="text-sm text-base-content/60">
+                        Share bugs, ideas, or suggestions via Google Forms
+                      </p>
+                    </div>
+                    <a
+                      href={SITE_INFO.feedbackUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="gap-2 btn btn-outline btn-sm md:btn-md"
+                    >
+                      <MessageSquareIcon className="w-4 h-4" />
+                      Feedback
+                    </a>
                   </div>
 
                   <div className="my-0 divider" />

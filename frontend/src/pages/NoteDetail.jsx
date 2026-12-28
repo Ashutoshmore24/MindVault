@@ -6,9 +6,13 @@ import {
   ArchiveIcon,
   ArchiveRestoreIcon,
   ArrowLeftIcon,
+  ChevronDownIcon,
+  DownloadIcon,
+  FileTextIcon,
   ImagePlusIcon,
   Loader2Icon,
   PinIcon,
+  PrinterIcon,
   RotateCcwIcon,
   SaveIcon,
   SparklesIcon,
@@ -17,10 +21,21 @@ import {
   WandSparklesIcon,
   XIcon,
 } from "lucide-react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import NotFoundPage from "../components/NotFoundPage.jsx";
 import RichMarkdownEditor from "../components/RichMarkdownEditor.jsx";
 import TagInput from "../components/TagInput.jsx";
 import { formatDate } from "../lib/utils.js";
+import {
+  clearDraft,
+  formatDraftTime,
+  getDraftKey,
+  hasDraftChanges,
+  readDraft,
+  saveDraft,
+} from "../lib/drafts.js";
+import { downloadNoteAsMarkdown, toSafeFilename } from "../lib/noteExport.js";
 import { useDocumentSeo } from "../lib/seo.js";
 
 const MAX_IMAGES = 5;
@@ -33,13 +48,14 @@ const ALLOWED_IMAGE_TYPES = new Set([
   "image/gif",
 ]);
 
-export default function NoteDetail() {
+export default function NoteDetail({ user }) {
   useDocumentSeo({
     title: "Note — MindVault",
     description: "View or edit your private MindVault note.",
     robots: "noindex, nofollow",
   });
   const [note, setNote] = useState(null);
+  const [savedNote, setSavedNote] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [summarizing, setSummarizing] = useState(false);
@@ -50,11 +66,18 @@ export default function NoteDetail() {
   const [togglingArchive, setTogglingArchive] = useState(false);
   const [newImages, setNewImages] = useState([]);
   const [removePublicIds, setRemovePublicIds] = useState([]);
+  const [pendingDraft, setPendingDraft] = useState(null);
+  const [draftChecked, setDraftChecked] = useState(false);
+  const [draftSavedAt, setDraftSavedAt] = useState(null);
+  const [downloadMenuOpen, setDownloadMenuOpen] = useState(false);
 
   const fileInputRef = useRef(null);
+  const downloadMenuRef = useRef(null);
   const newImagesRef = useRef([]);
   const navigate = useNavigate();
   const { id } = useParams();
+  const userId = user?.id || user?._id || null;
+  const draftKey = getDraftKey(userId, id);
 
   useEffect(() => {
     newImagesRef.current = newImages;
@@ -70,7 +93,16 @@ export default function NoteDetail() {
     const fetchNote = async () => {
       try {
         const res = await api.get(`/api/notes/${id}`);
-        setNote(res.data.existingNote);
+        const fetched = res.data.existingNote;
+        setNote(fetched);
+        setSavedNote(fetched);
+        if (draftKey && !fetched?.isDeleted) {
+          const existing = readDraft(draftKey);
+          if (existing && hasDraftChanges(existing, fetched)) {
+            setPendingDraft(existing);
+          }
+        }
+        setDraftChecked(true);
       } catch (error) {
         console.error("Error fetching note", error);
         toast.error("Failed to fetch the note");
@@ -80,10 +112,111 @@ export default function NoteDetail() {
     };
 
     fetchNote();
-  }, [id]);
+  }, [id, draftKey]);
 
   const isTrashed = Boolean(note?.isDeleted);
   const isArchived = Boolean(note?.isArchived) && !isTrashed;
+  const hasUnsavedEdits = Boolean(
+    savedNote &&
+      note &&
+      (hasDraftChanges(note, savedNote) || newImages.length > 0 || removePublicIds.length > 0)
+  );
+
+  // Debounced autosave of unsaved text/tag edits to localStorage
+  useEffect(() => {
+    if (!draftChecked || !draftKey || !savedNote || !note || isTrashed || pendingDraft || saving) {
+      return undefined;
+    }
+    const dirty = hasDraftChanges(note, savedNote);
+    const timer = window.setTimeout(() => {
+      if (!dirty) {
+        clearDraft(draftKey);
+        setDraftSavedAt(null);
+      } else if (
+        saveDraft(draftKey, {
+          title: note.title || "",
+          content: note.content || "",
+          tags: note.tags || [],
+        })
+      ) {
+        setDraftSavedAt(Date.now());
+      }
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [draftChecked, draftKey, savedNote, note, isTrashed, pendingDraft, saving]);
+
+  // Close Download dropdown on outside click or Escape
+  useEffect(() => {
+    if (!downloadMenuOpen) return undefined;
+    const onPointerDown = (e) => {
+      if (downloadMenuRef.current && !downloadMenuRef.current.contains(e.target)) {
+        setDownloadMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setDownloadMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [downloadMenuOpen]);
+
+  const handleRestoreDraft = () => {
+    if (!pendingDraft) return;
+    setNote((prev) => ({
+      ...prev,
+      title: pendingDraft.title,
+      content: pendingDraft.content,
+      tags: pendingDraft.tags,
+    }));
+    setPendingDraft(null);
+    toast.success("Draft restored.");
+  };
+
+  const handleDiscardDraft = () => {
+    clearDraft(draftKey);
+    setPendingDraft(null);
+    setDraftSavedAt(null);
+    toast.success("Draft discarded.");
+  };
+
+  const handleDownloadMarkdown = () => {
+    setDownloadMenuOpen(false);
+    if (!savedNote) return;
+    const filename = downloadNoteAsMarkdown(savedNote);
+    if (hasUnsavedEdits) {
+      toast.success(`Downloaded last saved version (${filename}). Save to include edits.`);
+    } else {
+      toast.success(`Downloaded ${filename}`);
+    }
+  };
+
+  const handlePrintPdf = () => {
+    setDownloadMenuOpen(false);
+    if (!savedNote) return;
+    const originalTitle = document.title;
+    const safeTitle = toSafeFilename(savedNote.title);
+    document.title = safeTitle;
+
+    const restoreTitle = () => {
+      document.title = originalTitle;
+      window.removeEventListener("afterprint", restoreTitle);
+    };
+    window.addEventListener("afterprint", restoreTitle);
+
+    if (hasUnsavedEdits) {
+      toast("Printing last saved version. Save to include edits.", { icon: "ℹ️" });
+    }
+
+    window.requestAnimationFrame(() => {
+      window.setTimeout(() => {
+        window.print();
+      }, 60);
+    });
+  };
 
   const keptAttachments = (note?.attachments || []).filter(
     (att) => !removePublicIds.includes(att.publicId)
@@ -153,6 +286,7 @@ export default function NoteDetail() {
       const updated = res.data?.note;
       if (updated) {
         setNote((prev) => ({ ...prev, isPinned: updated.isPinned }));
+        setSavedNote((prev) => (prev ? { ...prev, isPinned: updated.isPinned } : prev));
         toast.success(updated.isPinned ? "Note pinned" : "Note unpinned");
       }
     } catch {
@@ -176,6 +310,16 @@ export default function NoteDetail() {
           archivedAt: updated.archivedAt,
           isPinned: updated.isPinned,
         }));
+        setSavedNote((prev) =>
+          prev
+            ? {
+                ...prev,
+                isArchived: updated.isArchived,
+                archivedAt: updated.archivedAt,
+                isPinned: updated.isPinned,
+              }
+            : prev
+        );
         toast.success(nextArchived ? "Note archived" : "Note unarchived");
       }
     } catch (error) {
@@ -203,6 +347,15 @@ export default function NoteDetail() {
         summary: res.data.summary,
         summaryUpdatedAt: res.data.summaryUpdatedAt,
       }));
+      setSavedNote((prev) =>
+        prev
+          ? {
+              ...prev,
+              summary: res.data.summary,
+              summaryUpdatedAt: res.data.summaryUpdatedAt,
+            }
+          : prev
+      );
       toast.success("Summary generated with Gemini");
     } catch (error) {
       toast.error(error.response?.data?.message || "Failed to generate summary");
@@ -318,6 +471,7 @@ export default function NoteDetail() {
 
     try {
       const nextTags = Array.isArray(note.tags) ? note.tags : [];
+      let updatedNote = null;
       if (newImages.length > 0 || removePublicIds.length > 0) {
         const formData = new FormData();
         formData.append("title", note.title);
@@ -327,16 +481,26 @@ export default function NoteDetail() {
           formData.append("removePublicIds", JSON.stringify(removePublicIds));
         }
         newImages.forEach(({ file }) => formData.append("images", file));
-        await api.put(`/api/notes/${id}`, formData, {
+        const res = await api.put(`/api/notes/${id}`, formData, {
           headers: { "Content-Type": "multipart/form-data" },
         });
+        updatedNote = res.data?.updatedNote;
       } else {
-        await api.put(`/api/notes/${id}`, {
+        const res = await api.put(`/api/notes/${id}`, {
           title: note.title,
           content: note.content,
           tags: nextTags,
         });
+        updatedNote = res.data?.updatedNote;
       }
+      if (updatedNote) {
+        setNote(updatedNote);
+        setSavedNote(updatedNote);
+      }
+      clearDraft(draftKey);
+      setDraftSavedAt(null);
+      setNewImages([]);
+      setRemovePublicIds([]);
       toast.success("Note updated successfully");
       navigate("/");
     } catch (error) {
@@ -363,7 +527,7 @@ export default function NoteDetail() {
   return (
     <div className="min-h-[100dvh] antialiased text-base-content">
       {/* Top Navigation Header */}
-      <header className="sticky top-0 z-10 border-b backdrop-blur-xl bg-base-100/75 border-base-content/10">
+      <header className="sticky top-0 z-10 border-b backdrop-blur-xl bg-base-100/75 border-base-content/10 mv-no-print">
         <div className="flex items-center justify-between max-w-4xl gap-2 px-3 mx-auto h-14 sm:h-16 sm:px-6">
           <Link
             to={isTrashed ? "/trash" : isArchived ? "/archive" : "/"}
@@ -380,7 +544,56 @@ export default function NoteDetail() {
             <span className="inline sm:hidden">Back</span>
           </Link>
 
-          <div className="flex items-center gap-1.5 sm:gap-3">
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            {/* Download Dropdown (Markdown / PDF) */}
+            <div ref={downloadMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setDownloadMenuOpen((prev) => !prev)}
+                aria-haspopup="menu"
+                aria-expanded={downloadMenuOpen}
+                aria-label="Download note"
+                title="Download saved note as Markdown or PDF"
+                className="gap-1.5 btn btn-ghost btn-sm text-base-content/80 hover:text-emerald-500 hover:bg-emerald-500/10"
+              >
+                <DownloadIcon className="w-4 h-4" />
+                <span className="hidden sm:inline">Download</span>
+                <ChevronDownIcon className="hidden w-3.5 h-3.5 sm:inline" />
+              </button>
+
+              {downloadMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="Download format"
+                  className="absolute right-0 z-30 w-56 p-1.5 mt-1.5 border shadow-xl rounded-xl border-base-content/15 bg-base-100 mv-slide-down"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={handleDownloadMarkdown}
+                    className="flex items-center w-full gap-2.5 px-3 py-2 text-sm text-left transition-colors rounded-lg hover:bg-base-200 text-base-content"
+                  >
+                    <FileTextIcon className="w-4 h-4 text-emerald-500" />
+                    <span>Markdown (.md)</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={handlePrintPdf}
+                    className="flex items-center w-full gap-2.5 px-3 py-2 text-sm text-left transition-colors rounded-lg hover:bg-base-200 text-base-content"
+                  >
+                    <PrinterIcon className="w-4 h-4 text-sky-500" />
+                    <span>PDF (Print view)</span>
+                  </button>
+                  {hasUnsavedEdits && (
+                    <p className="px-3 py-1.5 mt-1 text-[11px] leading-snug border-t text-amber-500 border-base-content/10">
+                      Exports the last saved version. Save first to include edits.
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+
             {!isTrashed ? (
               <>
                 {!isArchived && (
@@ -473,7 +686,39 @@ export default function NoteDetail() {
       </header>
 
       {/* Main Content Area */}
-      <main className="max-w-4xl px-2.5 py-4 mx-auto space-y-4 sm:px-6 sm:py-10 sm:space-y-5">
+      <main className="max-w-4xl px-2.5 py-4 mx-auto space-y-4 sm:px-6 sm:py-10 sm:space-y-5 mv-no-print">
+        {pendingDraft && !isTrashed && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-3 p-3 text-xs border rounded-xl border-amber-500/35 bg-amber-500/10 text-base-content mv-slide-down"
+          >
+            <span>
+              Unsaved draft found from <strong>{formatDraftTime(pendingDraft.updatedAt)}</strong>.
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleRestoreDraft}
+                className="h-7 min-h-7 px-3 btn btn-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 border-none"
+              >
+                Restore
+              </button>
+              <button
+                type="button"
+                onClick={handleDiscardDraft}
+                className="h-7 min-h-7 px-3 btn btn-xs btn-ghost text-base-content/80"
+              >
+                Discard
+              </button>
+            </div>
+          </div>
+        )}
+
+        {draftSavedAt && !pendingDraft && !isTrashed && (
+          <p className="px-1 text-[11px] text-base-content/50" role="status" aria-live="polite">
+            Draft saved locally · {formatDraftTime(draftSavedAt)}
+          </p>
+        )}
         {isTrashed && (
           <div role="alert" className="alert alert-warning mv-slide-down">
             <span className="text-sm">
@@ -763,6 +1008,50 @@ export default function NoteDetail() {
           </div>
         </div>
       </main>
+
+      {/* Clean Print View (PDF export uses last saved version only) */}
+      {savedNote && (
+        <article className="hidden mv-print-view print:block">
+          <h1 className="mv-print-title">{savedNote.title || "Untitled Note"}</h1>
+          <div className="mv-print-meta">
+            <span>
+              {savedNote.updatedAt
+                ? `Updated ${formatDate(new Date(savedNote.updatedAt))}`
+                : savedNote.createdAt
+                  ? `Created ${formatDate(new Date(savedNote.createdAt))}`
+                  : ""}
+            </span>
+            {Array.isArray(savedNote.tags) && savedNote.tags.length > 0 && (
+              <div className="mv-print-tags">
+                {savedNote.tags.map((tag) => (
+                  <span key={tag} className="mv-print-tag">
+                    #{tag}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="markdown-preview mv-print-content">
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>
+              {savedNote.content || ""}
+            </ReactMarkdown>
+          </div>
+
+          {Array.isArray(savedNote.attachments) && savedNote.attachments.length > 0 && (
+            <div className="mv-print-images">
+              {savedNote.attachments.map((att) => (
+                <img
+                  key={att.publicId || att.url}
+                  src={att.url}
+                  alt={savedNote.title || "Note attachment"}
+                  className="mv-print-img"
+                />
+              ))}
+            </div>
+          )}
+        </article>
+      )}
     </div>
   );
 }

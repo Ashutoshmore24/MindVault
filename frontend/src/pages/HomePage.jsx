@@ -22,21 +22,37 @@ import { useDocumentSeo } from "../lib/seo";
 const SEARCH_DEBOUNCE_MS = 300;
 const NOTES_PER_PAGE = 9;
 
-const sortNotes = (list) =>
+const sortNotes = (list, sortBy = "created") =>
   [...list].sort((a, b) => {
     const pinDiff = Number(Boolean(b.isPinned)) - Number(Boolean(a.isPinned));
     if (pinDiff !== 0) return pinDiff;
-    const timeDiff =
-      new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
-    if (timeDiff !== 0) return timeDiff;
+
+    if (sortBy === "title") {
+      const titleDiff = String(a.title || "").localeCompare(
+        String(b.title || ""),
+        "en",
+        { sensitivity: "base" }
+      );
+      if (titleDiff !== 0) return titleDiff;
+    } else if (sortBy === "updated") {
+      const updatedDiff =
+        new Date(b.updatedAt || b.createdAt || 0).getTime() -
+        new Date(a.updatedAt || a.createdAt || 0).getTime();
+      if (updatedDiff !== 0) return updatedDiff;
+    } else {
+      const createdDiff =
+        new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+      if (createdDiff !== 0) return createdDiff;
+    }
+
     return String(b._id || "").localeCompare(String(a._id || ""));
   });
 
-const mergeUniqueNotes = (existing, incoming) => {
+const mergeUniqueNotes = (existing, incoming, sortBy = "created") => {
   const byId = new Map();
   for (const item of existing) byId.set(item._id, item);
   for (const item of incoming) byId.set(item._id, item);
-  return sortNotes(Array.from(byId.values()));
+  return sortNotes(Array.from(byId.values()), sortBy);
 };
 
 const HomePage = ({ user, setUser }) => {
@@ -72,6 +88,8 @@ const HomePage = ({ user, setUser }) => {
   const isPinnedFilter = searchParams.get("pinned") === "1";
   const isImagesFilter = searchParams.get("images") === "1";
   const activeTag = (searchParams.get("tag") || "").trim().toLowerCase();
+  const rawSort = searchParams.get("sort");
+  const sortBy = rawSort === "updated" || rawSort === "title" ? rawSort : "created";
   const activeFilterCount =
     Number(isSummarizedFilter) +
     Number(isPinnedFilter) +
@@ -118,8 +136,9 @@ const HomePage = ({ user, setUser }) => {
     if (isPinnedFilter) params.pinned = "1";
     if (isImagesFilter) params.images = "1";
     if (activeTag) params.tag = activeTag;
+    if (sortBy && sortBy !== "created") params.sort = sortBy;
     return params;
-  }, [isSummarizedFilter, isPinnedFilter, isImagesFilter, activeTag]);
+  }, [isSummarizedFilter, isPinnedFilter, isImagesFilter, activeTag, sortBy]);
 
   const fetchNotesPage = useCallback(
     async ({ targetPage = 1, append = false, mode = "initial" } = {}) => {
@@ -149,9 +168,9 @@ const HomePage = ({ user, setUser }) => {
         };
 
         if (append) {
-          setNotes((prev) => mergeUniqueNotes(prev, incoming));
+          setNotes((prev) => mergeUniqueNotes(prev, incoming, sortBy));
         } else {
-          setNotes(sortNotes(incoming));
+          setNotes(sortNotes(incoming, sortBy));
         }
 
         setPagination(meta);
@@ -169,7 +188,7 @@ const HomePage = ({ user, setUser }) => {
         setLoadingMore(false);
       }
     },
-    [buildFilterParams]
+    [buildFilterParams, sortBy]
   );
 
   useEffect(() => {
@@ -200,7 +219,7 @@ const HomePage = ({ user, setUser }) => {
           hasMore: false,
         };
 
-        setNotes(sortNotes(incoming));
+        setNotes(sortNotes(incoming, sortBy));
         setPagination(meta);
         setIsRateLimited(false);
       } catch (error) {
@@ -221,7 +240,7 @@ const HomePage = ({ user, setUser }) => {
     return () => {
       cancelled = true;
     };
-  }, [buildFilterParams]);
+  }, [buildFilterParams, sortBy]);
 
   useEffect(() => {
     if (!trimmedQuery) {
@@ -229,7 +248,7 @@ const HomePage = ({ user, setUser }) => {
       return undefined;
     }
 
-    const searchKey = `${trimmedQuery}::${activeTag}::${isSummarizedFilter}::${isPinnedFilter}::${isImagesFilter}`;
+    const searchKey = `${trimmedQuery}::${activeTag}::${isSummarizedFilter}::${isPinnedFilter}::${isImagesFilter}::${sortBy}`;
     if (lastSearchKeyRef.current === searchKey) return undefined;
 
     const controller = new AbortController();
@@ -259,25 +278,28 @@ const HomePage = ({ user, setUser }) => {
         } else {
           const lower = trimmedQuery.toLowerCase();
           setSearchResults(
-            notes.filter((note) => {
-              if (isSummarizedFilter && !(note.summary || note.hasSummary)) return false;
-              if (isPinnedFilter && !note.isPinned) return false;
-              if (
-                isImagesFilter &&
-                !(note.attachments?.length > 0 || note.attachmentCount > 0)
-              ) {
-                return false;
-              }
-              const matchesTagFilter =
-                !activeTag || (Array.isArray(note.tags) && note.tags.includes(activeTag));
-              if (!matchesTagFilter) return false;
-              return (
-                note.title?.toLowerCase().includes(lower) ||
-                note.content?.toLowerCase().includes(lower) ||
-                (Array.isArray(note.tags) &&
-                  note.tags.some((t) => t.toLowerCase().includes(lower)))
-              );
-            })
+            sortNotes(
+              notes.filter((note) => {
+                if (isSummarizedFilter && !(note.summary || note.hasSummary)) return false;
+                if (isPinnedFilter && !note.isPinned) return false;
+                if (
+                  isImagesFilter &&
+                  !(note.attachments?.length > 0 || note.attachmentCount > 0)
+                ) {
+                  return false;
+                }
+                const matchesTagFilter =
+                  !activeTag || (Array.isArray(note.tags) && note.tags.includes(activeTag));
+                if (!matchesTagFilter) return false;
+                return (
+                  note.title?.toLowerCase().includes(lower) ||
+                  note.content?.toLowerCase().includes(lower) ||
+                  (Array.isArray(note.tags) &&
+                    note.tags.some((t) => t.toLowerCase().includes(lower)))
+                );
+              }),
+              sortBy
+            )
           );
           setSearchVisibleCount(NOTES_PER_PAGE);
           setSearchEngine("local");
@@ -299,6 +321,7 @@ const HomePage = ({ user, setUser }) => {
     isSummarizedFilter,
     isPinnedFilter,
     isImagesFilter,
+    sortBy,
     buildFilterParams,
     notes,
   ]);
@@ -318,7 +341,10 @@ const HomePage = ({ user, setUser }) => {
         : 0;
 
     setNotes((prev) =>
-      sortNotes(prev.map((item) => (item._id === updatedNote._id ? updatedNote : item)))
+      sortNotes(
+        prev.map((item) => (item._id === updatedNote._id ? updatedNote : item)),
+        sortBy
+      )
     );
     if (pinDelta !== 0) {
       setPagination((prev) => ({
@@ -329,7 +355,10 @@ const HomePage = ({ user, setUser }) => {
     setSearchResults((prev) =>
       prev === null
         ? null
-        : prev.map((item) => (item._id === updatedNote._id ? updatedNote : item))
+        : sortNotes(
+            prev.map((item) => (item._id === updatedNote._id ? updatedNote : item)),
+            sortBy
+          )
     );
   };
 
@@ -384,15 +413,18 @@ const HomePage = ({ user, setUser }) => {
     setSearching(false);
   };
 
-  const rawSearchNotes = (searchResults ?? []).filter((note) => {
-    if (isSummarizedFilter && !(note.summary || note.hasSummary)) return false;
-    if (isPinnedFilter && !note.isPinned) return false;
-    if (isImagesFilter && !(note.attachments?.length > 0 || note.attachmentCount > 0)) {
-      return false;
-    }
-    if (activeTag && !(Array.isArray(note.tags) && note.tags.includes(activeTag))) return false;
-    return true;
-  });
+  const rawSearchNotes = sortNotes(
+    (searchResults ?? []).filter((note) => {
+      if (isSummarizedFilter && !(note.summary || note.hasSummary)) return false;
+      if (isPinnedFilter && !note.isPinned) return false;
+      if (isImagesFilter && !(note.attachments?.length > 0 || note.attachmentCount > 0)) {
+        return false;
+      }
+      if (activeTag && !(Array.isArray(note.tags) && note.tags.includes(activeTag))) return false;
+      return true;
+    }),
+    sortBy
+  );
   const displayedSearchNotes = rawSearchNotes.slice(0, searchVisibleCount);
   const searchHasMore = rawSearchNotes.length > searchVisibleCount;
 
@@ -468,6 +500,17 @@ const HomePage = ({ user, setUser }) => {
     setLoading(true);
     const next = new URLSearchParams(searchParams);
     next.delete("tag");
+    setSearchParams(next);
+  };
+
+  const handleSortChange = (nextSort) => {
+    setLoading(true);
+    const next = new URLSearchParams(searchParams);
+    if (nextSort === "created") {
+      next.delete("sort");
+    } else {
+      next.set("sort", nextSort);
+    }
     setSearchParams(next);
   };
 
@@ -559,9 +602,9 @@ const HomePage = ({ user, setUser }) => {
               </div>
             </div>
 
-            <div className="w-full md:max-w-lg">
-              <div className="flex items-center gap-2">
-                <div className="relative flex-1">
+            <div className="w-full md:max-w-xl">
+              <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+                <div className="relative flex-1 min-w-[200px]">
                   <SearchIcon className="absolute w-4 h-4 -translate-y-1/2 pointer-events-none left-3.5 top-1/2 text-base-content/45" />
                   <input
                     type="text"
@@ -597,6 +640,17 @@ const HomePage = ({ user, setUser }) => {
                     )}
                   </div>
                 </div>
+
+                <select
+                  aria-label="Sort notes"
+                  value={sortBy}
+                  onChange={(e) => handleSortChange(e.target.value)}
+                  className="flex-shrink-0 h-11 px-3 text-sm font-medium transition-colors border shadow-sm cursor-pointer rounded-2xl bg-base-100/80 backdrop-blur-md border-base-content/10 text-base-content/85 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 focus:border-emerald-500/50"
+                >
+                  <option value="created">Newest</option>
+                  <option value="updated">Updated</option>
+                  <option value="title">Title (A–Z)</option>
+                </select>
 
                 <button
                   type="button"

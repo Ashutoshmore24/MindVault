@@ -2,6 +2,8 @@ export const SITE_INFO = {
   name: "MindVault",
   tagline: "Capture. Organize. Remember.",
   githubUrl: "https://github.com/Ashutoshmore24/MindVault",
+  feedbackUrl:
+    "https://docs.google.com/forms/d/e/1FAIpQLSfIcuydLta9A_ul_x99cbdLkujeKpptnpovGOy5jZ0WsGay4A/viewform?usp=publish-editor",
   contactEmail: "ashutoshmore22062006@gmail.com",
 };
 
@@ -16,7 +18,7 @@ export const PRIVACY_META = {
   description:
     "Plain-English Privacy Policy explaining what data MindVault collects, how cookies and local storage are used, what third-party services (including Gemini) receive, retention, export, and 5-day account deletion.",
   canonical: "https://mindvault-0kwn.onrender.com/privacy",
-  lastUpdated: "December 27, 2026",
+  lastUpdated: "December 28, 2026",
   contactEmail: SITE_INFO.contactEmail,
   intro:
     "This Privacy Policy explains, in plain English, what data MindVault actually collects, stores, sends to third-party services, keeps, exports, and deletes. It is written strictly from how the MindVault application works in code—no marketing promises or claims the app does not support.",
@@ -92,7 +94,7 @@ export const PRIVACY_SECTIONS = [
     blocks: [
       {
         type: "p",
-        text: "MindVault uses one essential cookie and two small browser storage keys. None of them are used for advertising or third-party tracking.",
+        text: "MindVault uses one essential cookie and small browser storage keys. None of them are used for advertising or third-party tracking.",
       },
       {
         type: "table",
@@ -109,6 +111,12 @@ export const PRIVACY_SECTIONS = [
             "localStorage",
             "Remembers whether you chose light or dark mode.",
             "Stays in your browser until you change it or clear site data.",
+          ],
+          [
+            "mindvault-draft:<userId>:<scope>",
+            "localStorage",
+            "Autosaves unsaved create and edit note drafts (title, content, tags, timestamp) per user and per note so you can restore or discard them.",
+            "Stored only in your browser (never uploaded until you click Save/Create). Cleared automatically on save, discard, sign-out, or account deletion.",
           ],
           [
             "logged-in-toast",
@@ -171,6 +179,11 @@ export const PRIVACY_SECTIONS = [
             "Upstash Redis (optional)",
             "When configured on the server, for rate limiting.",
             "Rate-limit identifier keys only: your user ID (when signed in) or IP address on /api and /auth routes, and your IP address (or x-forwarded-for) on auth endpoints (15 requests per 15-minute window). Note contents are never sent to Upstash.",
+          ],
+          [
+            "Google Forms",
+            "Only if you voluntarily click the Feedback link and submit the form.",
+            "MindVault opens an external Google Form in a new tab and does not automatically pass your account details or notes to it. Anything you type and submit in the form is collected and processed by Google Forms under Google's privacy policy.",
           ],
           [
             "Hosting provider (e.g., Render)",

@@ -73,6 +73,7 @@ const renderFooterHtml = () => {
         <h2 style="margin:0 0 10px;font-size:12px;text-transform:uppercase;letter-spacing:0.08em;color:#e2e8f0;">Connect</h2>
         <ul style="list-style:none;padding:0;margin:0;line-height:2;">
           <li><a href="${escapeHtml(SITE_INFO.githubUrl)}" target="_blank" rel="noopener noreferrer" style="color:#94a3b8;text-decoration:none;">GitHub</a></li>
+          <li><a href="${escapeHtml(SITE_INFO.feedbackUrl)}" target="_blank" rel="noopener noreferrer" style="color:#94a3b8;text-decoration:none;">Feedback</a></li>
           <li>${emailMarkup}</li>
         </ul>
       </nav>

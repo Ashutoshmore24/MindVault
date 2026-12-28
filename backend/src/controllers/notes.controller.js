@@ -100,6 +100,56 @@ const activeFilter = (userId) => ({
 const DEFAULT_NOTES_LIMIT = 9;
 const MAX_NOTES_LIMIT = 50;
 
+export const resolveSortOption = (rawSort) => {
+    switch (rawSort) {
+        case 'updated':
+            return {
+                key: 'updated',
+                mongoSort: { isPinned: -1, updatedAt: -1, _id: -1 },
+                collation: null,
+            };
+        case 'title':
+            return {
+                key: 'title',
+                mongoSort: { isPinned: -1, title: 1, _id: -1 },
+                collation: { locale: 'en', strength: 2 },
+            };
+        case 'created':
+        default:
+            return {
+                key: 'created',
+                mongoSort: { isPinned: -1, createdAt: -1, _id: -1 },
+                collation: null,
+            };
+    }
+};
+
+export const sortNotesList = (notes = [], sortKey = 'created') =>
+    [...notes].sort((a, b) => {
+        const pinDiff = Number(Boolean(b.isPinned)) - Number(Boolean(a.isPinned));
+        if (pinDiff !== 0) return pinDiff;
+
+        if (sortKey === 'title') {
+            const titleDiff = String(a.title || '').localeCompare(
+                String(b.title || ''),
+                'en',
+                { sensitivity: 'base' }
+            );
+            if (titleDiff !== 0) return titleDiff;
+        } else if (sortKey === 'updated') {
+            const updatedDiff =
+                new Date(b.updatedAt || b.createdAt || 0).getTime() -
+                new Date(a.updatedAt || a.createdAt || 0).getTime();
+            if (updatedDiff !== 0) return updatedDiff;
+        } else {
+            const createdDiff =
+                new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+            if (createdDiff !== 0) return createdDiff;
+        }
+
+        return String(b._id || '').localeCompare(String(a._id || ''));
+    });
+
 const isTruthyParam = (val) => val === '1' || val === 'true';
 
 const applyNoteFilters = (baseFilter, query = {}) => {
@@ -131,11 +181,18 @@ async function getAllNotes(req, res) {
         const { filter } = applyNoteFilters(activeFilter(req.user._id), req.query);
 
         const wantsPagination = req.query.page !== undefined || req.query.limit !== undefined;
-        const sortOrder = { isPinned: -1, createdAt: -1, _id: -1 };
+        const { mongoSort, collation } = resolveSortOption(req.query.sort);
+
+        const applySort = (query) => {
+            const sorted = query.sort(mongoSort);
+            return collation && typeof sorted.collation === 'function'
+                ? sorted.collation(collation)
+                : sorted;
+        };
 
         // Keep plain array response when no pagination params are passed (e.g. ProfilePage overview)
         if (!wantsPagination) {
-            const notes = await Note.find(filter).sort(sortOrder);
+            const notes = await applySort(Note.find(filter));
             return res.status(200).json(notes);
         }
 
@@ -148,8 +205,7 @@ async function getAllNotes(req, res) {
                 : DEFAULT_NOTES_LIMIT;
 
         const [notes, total, pinnedCount] = await Promise.all([
-            Note.find(filter)
-                .sort(sortOrder)
+            applySort(Note.find(filter))
                 .skip((page - 1) * limit)
                 .limit(limit),
             Note.countDocuments(filter),
@@ -230,12 +286,17 @@ async function searchNotes(req, res) {
             pinnedOnly,
             imagesOnly,
         } = applyNoteFilters(activeFilter(req.user._id), req.query);
+        const { key: sortKey, mongoSort, collation } = resolveSortOption(req.query.sort);
+
+        const applySearchSort = (q) => {
+            const sorted = q.sort(mongoSort);
+            return collation && typeof sorted.collation === 'function'
+                ? sorted.collation(collation)
+                : sorted;
+        };
 
         if (!query) {
-            const notes = await Note.find(baseFilter).sort({
-                isPinned: -1,
-                createdAt: -1,
-            });
+            const notes = await applySearchSort(Note.find(baseFilter));
             return res.status(200).json({ notes, total: notes.length, engine: 'mongodb' });
         }
 
@@ -250,21 +311,22 @@ async function searchNotes(req, res) {
                     imagesOnly,
                 });
 
+                const sortedNotes = sortNotesList(result?.notes || [], sortKey);
                 return res.status(200).json({
-                    notes: result?.notes || [],
-                    total: result?.total ?? 0,
+                    notes: sortedNotes,
+                    total: result?.total ?? sortedNotes.length,
                     engine: 'elasticsearch',
                 });
             } catch (esError) {
                 console.warn('Elasticsearch search failed, falling back to MongoDB:', esError.message);
                 const regex = new RegExp(escapeRegex(query), 'i');
-                const notes = await Note.find({
-                    ...baseFilter,
-                    $or: [{ title: regex }, { content: regex }, { tags: regex }],
-                })
-                    .select('title content tags isPinned summary attachments createdAt updatedAt')
-                    .sort({ isPinned: -1, createdAt: -1 })
-                    .lean();
+                const notes = await applySearchSort(
+                    Note.find({
+                        ...baseFilter,
+                        $or: [{ title: regex }, { content: regex }, { tags: regex }],
+                    })
+                        .select('title content tags isPinned summary attachments createdAt updatedAt')
+                ).lean();
                 return res.status(200).json({
                     notes,
                     total: notes.length,
@@ -274,13 +336,13 @@ async function searchNotes(req, res) {
         }
 
         const regex = new RegExp(escapeRegex(query), 'i');
-        const notes = await Note.find({
-            ...baseFilter,
-            $or: [{ title: regex }, { content: regex }, { tags: regex }],
-        })
-            .select('title content tags isPinned summary attachments createdAt updatedAt')
-            .sort({ isPinned: -1, createdAt: -1 })
-            .lean();
+        const notes = await applySearchSort(
+            Note.find({
+                ...baseFilter,
+                $or: [{ title: regex }, { content: regex }, { tags: regex }],
+            })
+                .select('title content tags isPinned summary attachments createdAt updatedAt')
+        ).lean();
 
         return res.status(200).json({
             notes,

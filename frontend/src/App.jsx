@@ -141,7 +141,7 @@ function AppShell() {
             />
             <Route
               path="/notes/:id"
-              element={user ? <NoteDetail /> : <Navigate to="/login" />}
+              element={user ? <NoteDetail user={user} /> : <Navigate to="/login" />}
             />
 
             <Route path="*" element={<NotFoundPage />} />

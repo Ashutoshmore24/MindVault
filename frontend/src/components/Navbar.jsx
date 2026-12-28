@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import api from "../lib/axios";
+import { clearUserDrafts } from "../lib/drafts";
 import { useTheme } from "../lib/themeContext";
 
 const getFirstValue = (value) => (Array.isArray(value) ? value[0] : value) || "";
@@ -61,6 +62,7 @@ export default function Navbar({ user, setUser }) {
     setMobileMenuOpen(false);
     try {
       await api.get("/auth/logout");
+      clearUserDrafts(user?.id || user?._id);
       sessionStorage.removeItem("logged-in-toast");
       setUser?.(null);
       toast.success("Logged out securely");
