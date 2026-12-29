@@ -7,6 +7,7 @@ const PRODUCT_LINKS = [
   { hash: "#features", label: "Features" },
   { hash: "#how-it-works", label: "How it works" },
   { hash: "#faq", label: "FAQ" },
+  { hash: "#contact", label: "Contact" },
 ];
 
 const ACCOUNT_LINKS = [

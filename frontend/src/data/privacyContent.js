@@ -186,6 +186,11 @@ export const PRIVACY_SECTIONS = [
             "MindVault opens an external Google Form in a new tab and does not automatically pass your account details or notes to it. Anything you type and submit in the form is collected and processed by Google Forms under Google's privacy policy.",
           ],
           [
+            "Web3Forms",
+            "Only if you submit the Contact form on the landing page.",
+            "Sends the name, email address, and message you enter directly to Web3Forms (api.web3forms.com) so your query can be delivered by email. MindVault does not send your notes or account credentials.",
+          ],
+          [
             "Hosting provider (e.g., Render)",
             "Always (serves the app and API).",
             "Processes HTTP/HTTPS requests, IP addresses, and server logs through a reverse proxy (Express trust proxy is set to 1).",

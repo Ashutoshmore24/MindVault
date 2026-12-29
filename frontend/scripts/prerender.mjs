@@ -54,6 +54,7 @@ const renderFooterHtml = () => {
           <li><a href="/#features" style="color:#94a3b8;text-decoration:none;">Features</a></li>
           <li><a href="/#how-it-works" style="color:#94a3b8;text-decoration:none;">How it works</a></li>
           <li><a href="/#faq" style="color:#94a3b8;text-decoration:none;">FAQ</a></li>
+          <li><a href="/#contact" style="color:#94a3b8;text-decoration:none;">Contact</a></li>
         </ul>
       </nav>
       <nav aria-label="Account links">
@@ -198,6 +199,10 @@ const landingPrerenderedHtml = `
     <section id="faq" style="padding-top:64px;max-width:768px;margin:0 auto;">
       <h2 style="margin:0 0 20px;font-size:32px;font-weight:800;color:#f8fafc;text-align:center;">Frequently asked questions</h2>
       ${faqHtml}
+    </section>
+    <section id="contact" style="padding-top:64px;max-width:768px;margin:0 auto;text-align:center;">
+      <h2 style="margin:0 0 12px;font-size:32px;font-weight:800;color:#f8fafc;">Have a question? Get in touch.</h2>
+      <p style="margin:0 auto;max-width:560px;font-size:15px;line-height:1.6;color:#94a3b8;">Use the contact form on this page (delivered via Web3Forms) to send a query, report a bug, or share feedback.</p>
     </section>
     <section style="padding:64px 24px;text-align:center;">
       <h2 style="margin:0 0 12px;font-size:32px;font-weight:800;color:#f8fafc;">Ready to build your MindVault?</h2>

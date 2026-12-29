@@ -11,7 +11,9 @@ import {
   KeyRoundIcon,
   LockIcon,
   MailCheckIcon,
+  MailIcon,
   MenuIcon,
+  MessageSquareIcon,
   MicIcon,
   MoonIcon,
   DownloadIcon,
@@ -27,6 +29,8 @@ import {
 import { useTheme } from "../lib/themeContext";
 import { SITE_URL, useDocumentSeo } from "../lib/seo";
 import SiteFooter from "../components/SiteFooter";
+import ContactForm from "../components/ContactForm";
+import { SITE_INFO, isValidEmailPlaceholderResolved } from "../data/privacyContent";
 import {
   AI_TYPING_DEMO,
   LANDING_BENTO_FEATURES,
@@ -483,6 +487,9 @@ export default function LandingPage() {
             <a href="#faq" className="transition-colors whitespace-nowrap hover:text-violet-400">
               FAQ
             </a>
+            <a href="#contact" className="transition-colors whitespace-nowrap hover:text-violet-400">
+              Contact
+            </a>
           </nav>
 
           <div className="flex items-center flex-shrink-0 gap-1.5 sm:gap-2.5">
@@ -559,6 +566,7 @@ export default function LandingPage() {
                   { href: "#how-it-works", label: "How it Works" },
                   { href: "#security", label: "Security" },
                   { href: "#faq", label: "FAQ" },
+                  { href: "#contact", label: "Contact" },
                 ].map((link) => (
                   <a
                     key={link.href}
@@ -1145,6 +1153,59 @@ export default function LandingPage() {
               );
             })}
           </div>
+        </section>
+
+        {/* 8. Contact Section */}
+        <section
+          id="contact"
+          aria-labelledby="contact-heading"
+          className="max-w-5xl px-4 py-12 mx-auto sm:px-6 sm:py-20 scroll-mt-16"
+        >
+          <Reveal>
+            <div
+              className={`grid grid-cols-1 gap-8 p-6 border sm:p-10 rounded-2xl sm:rounded-[2rem] lg:grid-cols-12 lg:gap-10 ${glassCard}`}
+            >
+              <div className="space-y-4 lg:col-span-5">
+                <p className="text-xs font-semibold tracking-widest uppercase text-violet-400">
+                  Contact
+                </p>
+                <h2
+                  id="contact-heading"
+                  className="text-2xl font-extrabold tracking-tight sm:text-3xl"
+                >
+                  Have a question? Get in touch.
+                </h2>
+                <p className={`text-sm leading-relaxed sm:text-base ${mutedText}`}>
+                  Whether you have a product query, spotted a bug, or want to suggest a feature, send a quick message and we&apos;ll respond by email.
+                </p>
+
+                <div className={`pt-2 space-y-2.5 text-sm ${mutedText}`}>
+                  {isValidEmailPlaceholderResolved(SITE_INFO.contactEmail) && (
+                    <a
+                      href={`mailto:${SITE_INFO.contactEmail}`}
+                      className="flex items-center gap-2.5 transition-colors hover:text-violet-400 break-all"
+                    >
+                      <MailIcon className="flex-shrink-0 w-4 h-4 text-violet-400" />
+                      <span>{SITE_INFO.contactEmail}</span>
+                    </a>
+                  )}
+                  <a
+                    href={SITE_INFO.feedbackUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-2.5 transition-colors hover:text-violet-400"
+                  >
+                    <MessageSquareIcon className="flex-shrink-0 w-4 h-4 text-violet-400" />
+                    <span>Open Feedback Form (Google Forms)</span>
+                  </a>
+                </div>
+              </div>
+
+              <div className="lg:col-span-7">
+                <ContactForm />
+              </div>
+            </div>
+          </Reveal>
         </section>
 
         {/* Final CTA Band */}
