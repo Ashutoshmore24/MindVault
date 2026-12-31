@@ -80,6 +80,7 @@ const HomePage = ({ user, setUser }) => {
   const [searchVisibleCount, setSearchVisibleCount] = useState(NOTES_PER_PAGE);
   const [searching, setSearching] = useState(false);
   const [searchEngine, setSearchEngine] = useState(null);
+  const [searchFallback, setSearchFallback] = useState(false);
 
   const [searchParams, setSearchParams] = useSearchParams();
   const filterParam = searchParams.get("filter");
@@ -88,8 +89,10 @@ const HomePage = ({ user, setUser }) => {
   const isPinnedFilter = searchParams.get("pinned") === "1";
   const isImagesFilter = searchParams.get("images") === "1";
   const activeTag = (searchParams.get("tag") || "").trim().toLowerCase();
+  const smartSearch = searchParams.get("mode") === "smart";
   const rawSort = searchParams.get("sort");
   const sortBy = rawSort === "updated" || rawSort === "title" ? rawSort : "created";
+  const hasExplicitSort = rawSort === "updated" || rawSort === "title";
   const activeFilterCount =
     Number(isSummarizedFilter) +
     Number(isPinnedFilter) +
@@ -248,7 +251,7 @@ const HomePage = ({ user, setUser }) => {
       return undefined;
     }
 
-    const searchKey = `${trimmedQuery}::${activeTag}::${isSummarizedFilter}::${isPinnedFilter}::${isImagesFilter}::${sortBy}`;
+    const searchKey = `${trimmedQuery}::${activeTag}::${isSummarizedFilter}::${isPinnedFilter}::${isImagesFilter}::${sortBy}::${smartSearch ? "smart" : "kw"}`;
     if (lastSearchKeyRef.current === searchKey) return undefined;
 
     const controller = new AbortController();
@@ -259,6 +262,9 @@ const HomePage = ({ user, setUser }) => {
           q: trimmedQuery,
           ...buildFilterParams(),
         };
+        if (smartSearch) {
+          params.mode = "smart";
+        }
         const res = await api.get("/api/notes/search", {
           params,
           signal: controller.signal,
@@ -267,6 +273,7 @@ const HomePage = ({ user, setUser }) => {
         setSearchResults(Array.isArray(res.data?.notes) ? res.data.notes : []);
         setSearchVisibleCount(NOTES_PER_PAGE);
         setSearchEngine(res.data?.engine || null);
+        setSearchFallback(Boolean(res.data?.fallback));
         setIsRateLimited(false);
       } catch (error) {
         if (error.name === "CanceledError" || error.code === "ERR_CANCELED") {
@@ -303,6 +310,7 @@ const HomePage = ({ user, setUser }) => {
           );
           setSearchVisibleCount(NOTES_PER_PAGE);
           setSearchEngine("local");
+          setSearchFallback(smartSearch);
         }
       } finally {
         if (!controller.signal.aborted) {
@@ -322,6 +330,7 @@ const HomePage = ({ user, setUser }) => {
     isPinnedFilter,
     isImagesFilter,
     sortBy,
+    smartSearch,
     buildFilterParams,
     notes,
   ]);
@@ -413,18 +422,20 @@ const HomePage = ({ user, setUser }) => {
     setSearching(false);
   };
 
-  const rawSearchNotes = sortNotes(
-    (searchResults ?? []).filter((note) => {
-      if (isSummarizedFilter && !(note.summary || note.hasSummary)) return false;
-      if (isPinnedFilter && !note.isPinned) return false;
-      if (isImagesFilter && !(note.attachments?.length > 0 || note.attachmentCount > 0)) {
-        return false;
-      }
-      if (activeTag && !(Array.isArray(note.tags) && note.tags.includes(activeTag))) return false;
-      return true;
-    }),
-    sortBy
-  );
+  const filteredSearchNotes = (searchResults ?? []).filter((note) => {
+    if (isSummarizedFilter && !(note.summary || note.hasSummary)) return false;
+    if (isPinnedFilter && !note.isPinned) return false;
+    if (isImagesFilter && !(note.attachments?.length > 0 || note.attachmentCount > 0)) {
+      return false;
+    }
+    if (activeTag && !(Array.isArray(note.tags) && note.tags.includes(activeTag))) return false;
+    return true;
+  });
+  // Preserve semantic relevance order for Smart search unless user explicitly chose a sort
+  const rawSearchNotes =
+    searchEngine === "vector" && !hasExplicitSort
+      ? filteredSearchNotes
+      : sortNotes(filteredSearchNotes, sortBy);
   const displayedSearchNotes = rawSearchNotes.slice(0, searchVisibleCount);
   const searchHasMore = rawSearchNotes.length > searchVisibleCount;
 
@@ -514,14 +525,31 @@ const HomePage = ({ user, setUser }) => {
     setSearchParams(next);
   };
 
+  const handleToggleSmartSearch = () => {
+    const next = new URLSearchParams(searchParams);
+    if (smartSearch) {
+      next.delete("mode");
+    } else {
+      next.set("mode", "smart");
+    }
+    lastSearchKeyRef.current = "";
+    setSearchParams(next);
+  };
+
   const engineLabel =
-    searchEngine === "elasticsearch"
-      ? "Elasticsearch"
-      : searchEngine === "mongodb-fallback" || searchEngine === "mongodb"
-        ? "Standard search"
-        : searchEngine === "local"
-          ? "Local filter"
-          : null;
+    searchEngine === "vector"
+      ? "Smart search"
+      : searchEngine === "elasticsearch"
+        ? searchFallback
+          ? "Elasticsearch (fallback)"
+          : "Elasticsearch"
+        : searchEngine === "mongodb-fallback" || searchEngine === "mongodb"
+          ? searchFallback
+            ? "Standard search (fallback)"
+            : "Standard search"
+          : searchEngine === "local"
+            ? "Local filter"
+            : null;
 
   return (
     <div className="flex flex-col h-[100dvh] overflow-hidden">
@@ -608,7 +636,11 @@ const HomePage = ({ user, setUser }) => {
                   <SearchIcon className="absolute w-4 h-4 -translate-y-1/2 pointer-events-none left-3.5 top-1/2 text-base-content/45" />
                   <input
                     type="text"
-                    placeholder="Search notes (typo-tolerant)..."
+                    placeholder={
+                      smartSearch
+                        ? "Search by meaning (Smart search)..."
+                        : "Search notes (typo-tolerant)..."
+                    }
                     aria-label="Search notes"
                     value={searchQuery}
                     onChange={(e) => {
@@ -618,6 +650,7 @@ const HomePage = ({ user, setUser }) => {
                         setSearchResults(null);
                         setSearchVisibleCount(NOTES_PER_PAGE);
                         setSearchEngine(null);
+                        setSearchFallback(false);
                         setSearching(false);
                       }
                     }}
@@ -640,6 +673,22 @@ const HomePage = ({ user, setUser }) => {
                     )}
                   </div>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={handleToggleSmartSearch}
+                  aria-pressed={smartSearch}
+                  title="Search by meaning using vector embeddings (falls back to keyword search on error)"
+                  className={`inline-flex items-center justify-center flex-shrink-0 gap-1.5 h-11 px-3 text-sm font-medium transition-colors border shadow-sm rounded-2xl backdrop-blur-md mv-btn-press ${
+                    smartSearch
+                      ? "border-violet-500/50 bg-violet-500/15 text-violet-400"
+                      : "border-base-content/10 bg-base-100/80 text-base-content/75 hover:text-base-content hover:border-base-content/25"
+                  }`}
+                >
+                  <SparklesIcon className="w-4 h-4" />
+                  <span className="hidden lg:inline">Smart search</span>
+                  <span className="lg:hidden">Smart</span>
+                </button>
 
                 <select
                   aria-label="Sort notes"

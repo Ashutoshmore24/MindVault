@@ -28,6 +28,8 @@ MindVault is a personal note-taking workspace designed to keep your thoughts org
 - **Download as Markdown or PDF** — Download the last saved version of any note as `.md` (safe filename) or open a clean print view to save as PDF (always light print theme, hidden app chrome, images and code blocks contained within the page).
 - **Voice-to-Note** — Record audio inside the editor and transcribe directly into note content with Gemini (unpaid tier).
 - **AI Writing Tools** — One-click **AI Summaries**, **Fix Grammar** (title + content with Undo), and **Suggest Title**.
+- **Smart Search (RAG Semantic Search)** — Toggle **Smart search** to search notes by meaning using **Gemini Embedding 2** (`gemini-embedding-2`, 512 dims, unpaid tier) and **MongoDB Atlas Vector Search**, scoped strictly to your session user and active embedding model, with automatic fallback to keyword search on error (30/day quota; empty queries never call Gemini).
+- **Ask Your Notes** — Chat-style page (`/ask`) that retrieves your top 5 relevant note sections (filtered at `RAG_MIN_SCORE=0.81`), answers strictly from them via **Gemini** (`store: false`, prompt-injection delimited), deduplicates source note links with matching-section counts, and refuses with zero links when notes don't have the answer (15/day quota; refunded only on service failures).
 - **Typo-Tolerant Search** — Debounced Elasticsearch fuzzy search across titles, tags, and content with automatic MongoDB fallback.
 - **Image Attachments** — Up to 5 images per note (5 MB each, 15 MB total per upload) via Cloudinary.
 - **Authentication & Email Delivery** — Email & password (strict verification required), Google & GitHub OAuth, forgot/reset password, and Brevo transactional emails.
@@ -50,6 +52,14 @@ MindVault is a personal note-taking workspace designed to keep your thoughts org
 <img src="frontend/public/screenshots/mobile-dashboard.webp" alt="MindVault Mobile Dashboard" width="280" />
 
 </div>
+
+## 🏷️ Version 1.1.0 (RAG)
+
+- **Background RAG Indexing:** `NoteChunk` (512-dim **Gemini Embedding 2** `gemini-embedding-2` vectors, model-scoped so vectors from different models are never compared) + durable `RagSyncJob` queue persisted before save responses return; Markdown chunking (~300–500 tokens with title & tags), SHA-256 content-hash dedupe, stale-write re-read guards, RPM/TPM/daily-RPD safety throttling below free-tier limits, retry worker (keeps `429` jobs `pending`), and `backend/scripts/backfillEmbeddings.js`.
+- **Smart Search:** `GET /api/notes/search?mode=smart` powered by Atlas `$vectorSearch` with session-only `user` + `model` filtering, frontend **Smart search** toggle, per-user daily quota (`30 / 24h`), and keyword fallback.
+- **Ask Your Notes (`/ask`):** `POST /api/notes/ask` retrieving top 5 chunks (`RAG_MIN_SCORE`), strict grounded Gemini answers with prompt-injection defense (`<notes_data>` delimiter), server-mapped integer citations (`citedChunkNumbers` `1`–`5`, invalid/duplicate values ignored, unverified answers suppressed), `15 / 24h` quota (refunded only on service errors), and clean chat UI.
+- **Evaluation Scripts:** `backend/scripts/evalSearch.js` (Atlas `$vectorSearch` vs Elasticsearch vs keyword + two-user isolation + threshold sweep) and `backend/scripts/evalAsk.js` (live Gemini Ask + prompt-injection test note).
+- **Privacy & Config:** Updated `/privacy` for Gemini Embedding 2 on the unpaid tier (plus `rag_provider_quota` daily counter), and `backend/.env.example`.
 
 ## 🏷️ Version 1.0
 
@@ -101,7 +111,9 @@ Per-user quotas use atomic single-document MongoDB buckets (`usage_buckets`, 24h
 | Account deletion requests | 1 / day | 5-day cancellation grace period |
 | Profile picture uploads | 3 / day | 5 MB max per image |
 | Notes with image attachments | 5 / day | Up to 5 images/note, 5 MB/image, 15 MB total per upload |
-| AI requests | 20 / day | Shared across summarize, grammar, title, and voice; refunded on error |
+| AI requests (summarize / grammar / title / voice) | 20 / day | Shared across editor AI tools; refunded on error |
+| Ask your notes (`rag_ask`) | 15 / day | Refunded only on embedding/Atlas/Gemini failures (not "no relevant notes") |
+| Smart search (`smart_search`) | 30 / day | Empty queries never call Gemini; refunded on fallback error |
 
 ## 🏗️ Project Structure
 
@@ -154,7 +166,7 @@ npm install --prefix frontend
 
 **3. Configure environment variables**
 
-Create `backend/.env` and add the variables from the table below. Required for local use: `PORT`, `SESSION_SECRET`, `CLIENT_URL`, and `MONGO_URL`. Optional integrations fall back cleanly when unset (MongoDB search when Elasticsearch is unset; console verification/reset links in dev when Brevo is unset).
+Create `backend/.env` (see `backend/.env.example` for all supported variables). Required for local use: `PORT`, `SESSION_SECRET`, `CLIENT_URL`, and `MONGO_URL`. Optional integrations fall back cleanly when unset (MongoDB search when Elasticsearch or `GEMINI_API_KEY` is unset; console verification/reset links in dev when Brevo is unset).
 
 **4. Run tests, lint, and build**
 
@@ -193,8 +205,12 @@ Visit `http://localhost:5173`.
 | `CLOUDINARY_CLOUD_NAME` / `CLOUDINARY_API_KEY` / `CLOUDINARY_API_SECRET` | Optional image uploads |
 | `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | Optional Redis rate limiting |
 | `ELASTICSEARCH_NODE` / `ELASTICSEARCH_API_KEY` | Optional fuzzy search |
-| `GEMINI_API_KEY` | Optional AI summaries, grammar, titles, voice transcription |
-| `GEMINI_MODEL` | Optional Gemini model override (defaults to `gemini-3.5-flash-lite`) |
+| `GEMINI_API_KEY` | Optional AI summaries, grammar, titles, voice transcription, embeddings (`gemini-embedding-2`, 512 dims), Smart search & Ask |
+| `GEMINI_MODEL` | Optional Gemini generation model override (defaults to `gemini-3.5-flash-lite`) |
+| `RAG_VECTOR_INDEX` | Atlas Vector Search index name (defaults to `vector_index`) |
+| `RAG_MIN_SCORE` | Minimum Atlas cosine score for Ask your notes (defaults to `0.81`) |
+| `GEMINI_EMBED_MAX_RPM` / `GEMINI_EMBED_MAX_TPM` / `GEMINI_EMBED_MAX_RPD` | Free-tier embedding safety caps (defaults `80` items/min, `24000` est. TPM, `850` items/day) |
+| `GEMINI_EMBED_BATCH_SIZE` / `RAG_WORKER_MAX_RPM` | Backfill & retry-worker throttling (defaults batch `16`, worker `30` items/min) |
 | `BREVO_API_KEY` | Transactional email delivery via Brevo API |
 | `EMAIL_FROM` / `EMAIL_FROM_NAME` | Verified sender email and display name |
 

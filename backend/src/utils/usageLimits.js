@@ -52,6 +52,18 @@ export const USAGE_LIMITS = {
     cooldownMs: 0,
     label: 'AI requests',
   },
+  rag_ask: {
+    max: 15,
+    windowMs: DAY_MS,
+    cooldownMs: 0,
+    label: 'Ask your notes requests',
+  },
+  smart_search: {
+    max: 30,
+    windowMs: DAY_MS,
+    cooldownMs: 0,
+    label: 'Smart search requests',
+  },
 };
 
 const BUCKET_COLLECTION = 'usage_buckets';

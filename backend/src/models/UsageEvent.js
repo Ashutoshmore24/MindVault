@@ -17,6 +17,8 @@ const usageEventSchema = new mongoose.Schema(
         'avatar_upload',
         'note_image_upload',
         'ai_request',
+        'rag_ask',
+        'smart_search',
       ],
       required: true,
     },

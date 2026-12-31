@@ -5,6 +5,7 @@ import AuthToken from '../models/AuthToken.js';
 import UsageEvent from '../models/UsageEvent.js';
 import { deleteCloudinaryImage } from '../config/cloudinary.js';
 import { removeNoteFromIndex } from '../config/elasticsearch.js';
+import { removeAllUserChunks } from './ragSync.js';
 
 export const DELETION_GRACE_DAYS = 5;
 export const DELETION_GRACE_MS = DELETION_GRACE_DAYS * 24 * 60 * 60 * 1000;
@@ -24,6 +25,7 @@ export const permanentlyDeleteUser = async (userId) => {
   await Promise.all([
     ...attachmentPublicIds.map((publicId) => deleteCloudinaryImage(publicId)),
     ...userNotes.map((note) => removeNoteFromIndex(note._id)),
+    removeAllUserChunks(user._id),
   ]);
 
   await Note.deleteMany({ user: user._id });

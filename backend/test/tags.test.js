@@ -6,6 +6,8 @@ import mongoose from 'mongoose';
 delete process.env.ELASTICSEARCH_NODE;
 
 const { default: Note } = await import('../src/models/Note.js');
+const { default: NoteChunk } = await import('../src/models/NoteChunk.js');
+const { default: RagSyncJob } = await import('../src/models/RagSyncJob.js');
 const {
   MAX_TAGS_PER_NOTE,
   MAX_TAG_LENGTH,
@@ -83,7 +85,11 @@ const makeChainableQuery = (resolvedValue) => {
 };
 
 beforeEach(() => {
+  process.env.NODE_ENV = 'test';
   delete process.env.ELASTICSEARCH_NODE;
+  mock.method(NoteChunk, 'deleteMany', async () => ({}));
+  mock.method(RagSyncJob, 'deleteOne', async () => ({}));
+  mock.method(RagSyncJob, 'findOneAndUpdate', async () => ({}));
 });
 
 afterEach(() => {

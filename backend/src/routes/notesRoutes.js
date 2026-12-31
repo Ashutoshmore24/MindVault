@@ -5,6 +5,7 @@ import {
   getArchivedNotes,
   getTrashNotes,
   searchNotes,
+  askNotes,
   reindexUserNotes,
   getNoteById,
   createNote,
@@ -35,6 +36,7 @@ router.use((req, res, next) => {
 router.get('/', getAllNotes);
 router.get('/tags', getUserTags);
 router.get('/search', searchNotes);
+router.post('/ask', askNotes);
 router.get('/archived', getArchivedNotes);
 router.get('/trash', getTrashNotes);
 router.delete('/trash/empty', emptyTrash);

@@ -18,7 +18,7 @@ export const PRIVACY_META = {
   description:
     "Plain-English Privacy Policy explaining what data MindVault collects, how cookies and local storage are used, what third-party services (including Gemini) receive, retention, export, and 5-day account deletion.",
   canonical: "https://mindvault-0kwn.onrender.com/privacy",
-  lastUpdated: "December 28, 2026",
+  lastUpdated: "December 31, 2026",
   contactEmail: SITE_INFO.contactEmail,
   intro:
     "This Privacy Policy explains, in plain English, what data MindVault actually collects, stores, sends to third-party services, keeps, exports, and deletes. It is written strictly from how the MindVault application works in code—no marketing promises or claims the app does not support.",
@@ -63,6 +63,7 @@ export const PRIVACY_SECTIONS = [
           "Account information: your display name, primary email address (and any linked email array), email verification status and timestamp, profile picture URL (and Cloudinary public ID if uploaded), which sign-in methods are connected (email/password, Google ID, or GitHub ID), and timestamps for account creation, updates, and any scheduled deletion.",
           "Password credentials (email/password accounts only): your password is hashed with bcrypt before storage and excluded from standard API queries. MindVault never stores plaintext passwords.",
           "Notes and attachments: each note's title, Markdown content, tags (up to 5 lowercase tags, 20 characters each), owner user ID, pin/archive/recycle-bin status flags and timestamps, optional AI-generated summary and summary timestamp, and metadata (secure URL and Cloudinary public ID) for attached images.",
+          "Vector search embeddings (active notes only): when GEMINI_API_KEY is configured, chunked note text (with title and tags), 512-dimension Gemini Embedding 2 vectors, model ID, content hashes, and pending sync queue jobs (NoteChunk and RagSyncJob) are stored in MongoDB. A daily safety counter document (rag_provider_quota) tracks aggregate embedding usage for 48 hours. Archived, trashed, permanently deleted notes, and purged accounts have their chunks removed.",
           "Authentication tokens: for email verification and password reset requests, MindVault stores only a SHA-256 hash of the token (never the raw token), its purpose, expiration time, and a failed-attempt counter.",
           "Sessions: when you are signed in, server-side session data linking your session cookie to your user ID is stored in the MongoDB sessions collection.",
           "Usage quota records: rolling 24-hour counters (user ID, action name, and timestamps) used to enforce daily limits on verification/reset emails, password changes, account deletion requests, avatar uploads, note image uploads, and AI requests.",
@@ -142,13 +143,13 @@ export const PRIVACY_SECTIONS = [
         rows: [
           [
             "Google Gemini API (@google/genai) — unpaid tier",
-            "Only when you click Summarize Note, Fix Grammar, Suggest Title, or transcribe audio with Voice-to-Note.",
-            "MindVault uses Gemini's unpaid tier: Google may use submitted text, audio, and responses to improve its products, and human reviewers may read them. All requests set store: false. Text inputs are capped at 40,000 characters (300 characters for title during grammar fix). Summarize sends title and note content; Fix Grammar sends title and content as JSON; Suggest Title sends note content; Voice-to-Note sends the audio buffer (base64 + MIME type, up to 15 MB) to gemini-transcribe-1 on v1beta.",
+            "When you click Summarize Note, Fix Grammar, Suggest Title, transcribe audio with Voice-to-Note, submit a question in Ask Your Notes, or (when GEMINI_API_KEY is configured) index active notes in the background and run Smart search.",
+            "MindVault uses Gemini's unpaid tier for both generation and embeddings (gemini-embedding-2, 512 dimensions): Google may use submitted text, audio, retrieved note chunks, queries, and responses to improve its products, and human reviewers may read them. Generation requests set store: false. Text inputs are capped at 40,000 characters (300 characters for title during grammar fix). Summarize sends title and note content; Fix Grammar sends title and content as JSON; Suggest Title sends note content; Voice-to-Note sends the audio buffer (base64 + MIME type, up to 15 MB) to gemini-transcribe-1 on v1beta; Gemini Embedding 2 receives active note text chunks (title, tags, and body), Smart search queries, and Ask questions (archived and trashed notes are not indexed); Ask Your Notes sends your question and up to the top 5 retrieved note chunks.",
           ],
           [
             "MongoDB (Mongoose & connect-mongo)",
             "Always (primary database).",
-            "Account profile records, hashed passwords, notes and AI summaries, active sessions (14-day TTL), hashed auth tokens (24h / 30m TTL), and rolling 24-hour usage quota records.",
+            "Account profile records, hashed passwords, notes and AI summaries, vector embeddings and pending RAG sync jobs (NoteChunk and RagSyncJob), active sessions (14-day TTL), hashed auth tokens (24h / 30m TTL), and rolling 24-hour usage quota records.",
           ],
           [
             "Cloudinary",
@@ -200,7 +201,7 @@ export const PRIVACY_SECTIONS = [
       {
         type: "callout",
         title: "Important note about Gemini's unpaid tier",
-        text: "MindVault uses Gemini's unpaid tier. Google may use submitted text, audio, and responses to improve its products, and human reviewers may read them—even though MindVault passes store: false on API calls. Don't use AI tools on sensitive or personal information.",
+        text: "MindVault uses Gemini's unpaid tier for AI writing tools, voice transcription, embeddings (gemini-embedding-2), Smart search, and Ask Your Notes: Google may use submitted text, audio, active note chunks, queries, and responses to improve its products, and human reviewers may read them—even though generation requests pass store: false. Don't use AI tools or Smart search on sensitive or personal information.",
       },
     ],
   },
@@ -214,7 +215,7 @@ export const PRIVACY_SECTIONS = [
           "Password hashing: email/password credentials are hashed with bcrypt before storage.",
           "Hashed single-use auth tokens: email verification and password reset links store only SHA-256 hashes, expire automatically, and invalidate a reset token after 3 failed attempts.",
           "Session protections: cookies use HttpOnly, SameSite=Lax, and Secure in production. Updating your password revokes other active sessions while keeping your current session signed in.",
-          "Abuse prevention: rolling 24-hour per-user quotas (3 verification emails/day with 60s cooldown, 3 forgot-password emails/day with 5m cooldown, 3 password changes/day, 1 deletion request/day, 3 avatar uploads/day, 5 notes with image uploads/day, and 20 AI requests/day) plus optional Upstash rate limiting.",
+          "Abuse prevention: rolling 24-hour per-user quotas (3 verification emails/day with 60s cooldown, 3 forgot-password emails/day with 5m cooldown, 3 password changes/day, 1 deletion request/day, 3 avatar uploads/day, 5 notes with image uploads/day, 20 AI requests/day, 15 Ask your notes requests/day, and 30 Smart search requests/day) plus optional Upstash rate limiting.",
         ],
       },
       {
@@ -276,7 +277,7 @@ export const PRIVACY_SECTIONS = [
         items: [
           "5-day grace period: requesting deletion does not erase your data right away. MindVault sets deletionScheduledAt and deleteAfter to 5 days in the future, logs you out immediately, and attempts to send a notice email via Brevo.",
           "Cancelling deletion: signing back in before the 5-day deadline automatically cancels scheduled deletion, clears both timestamps, and sends a confirmation email.",
-          "Permanent purge after 5 days: a cleanup job runs on server startup and every 6 hours (and is also checked on sign-in). Once the deadline passes, MindVault deletes your avatar and note images from Cloudinary, removes your notes from Elasticsearch, deletes your Note, AuthToken, legacy UsageEvent, matching session documents, and finally your User record.",
+          "Permanent purge after 5 days: a cleanup job runs on server startup and every 6 hours (and is also checked on sign-in). Once the deadline passes, MindVault deletes your avatar and note images from Cloudinary, removes your notes from Elasticsearch, deletes your NoteChunk embeddings and RagSyncJob queue records, Note, AuthToken, legacy UsageEvent, matching session documents, and finally your User record.",
           "Quota bucket note: rolling rate-limit counters stored in the usage_buckets collection are not explicitly deleted by the purge job; they expire automatically via MongoDB TTL within 24 hours.",
         ],
       },

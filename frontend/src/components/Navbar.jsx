@@ -7,6 +7,7 @@ import {
   MenuIcon,
   MoonIcon,
   PlusIcon,
+  SparklesIcon,
   SunIcon,
   Trash2Icon,
   UserIcon,
@@ -107,6 +108,20 @@ export default function Navbar({ user, setUser }) {
 
         {/* Desktop Right Controls (clean layout preserved) */}
         <div className="items-center hidden gap-2.5 md:flex">
+          {user && (
+            <Link
+              to="/ask"
+              aria-label="Ask your notes"
+              className={`flex items-center gap-1.5 h-9 px-3 rounded-xl text-sm font-medium border transition-colors mv-btn-press ${
+                location.pathname === "/ask"
+                  ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-500"
+                  : "border-base-content/10 bg-base-200/60 hover:bg-base-200 text-base-content/85 hover:text-emerald-500"
+              }`}
+            >
+              <SparklesIcon className="w-4 h-4 text-emerald-500" />
+              <span>Ask</span>
+            </Link>
+          )}
           {user && (
             <Link
               to="/create"
@@ -247,6 +262,10 @@ export default function Navbar({ user, setUser }) {
                     <Link to="/" onClick={closeMenu} className={navLinkClass("/")}>
                       <FileTextIcon className="w-4 h-4 text-emerald-500" />
                       All Notes
+                    </Link>
+                    <Link to="/ask" onClick={closeMenu} className={navLinkClass("/ask")}>
+                      <SparklesIcon className="w-4 h-4 text-emerald-500" />
+                      Ask Your Notes
                     </Link>
                     <Link to="/create" onClick={closeMenu} className={navLinkClass("/create")}>
                       <PlusIcon className="w-4 h-4 text-emerald-500" />

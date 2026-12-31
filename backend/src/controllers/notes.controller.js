@@ -1,4 +1,5 @@
 import Note from '../models/Note.js';
+import NoteChunk from '../models/NoteChunk.js';
 import {
     deleteCloudinaryImage,
     isCloudinaryConfigured,
@@ -12,8 +13,11 @@ import {
     searchNotesInElasticsearch,
 } from '../config/elasticsearch.js';
 import {
+    NOT_FOUND_ANSWER,
     fixNoteGrammar,
+    generateRagAnswer,
     isGeminiConfigured,
+    isGeminiRateLimitError,
     suggestNoteTitle,
     summarizeNoteContent,
     transcribeAudioBuffer,
@@ -31,6 +35,20 @@ import {
     normalizeTagFilter,
     validateTags,
 } from '../utils/tags.js';
+import {
+    enqueueNoteIndex,
+    removeNoteChunks,
+} from '../utils/ragSync.js';
+import {
+    getRagMinScore,
+    searchNoteChunksByVector,
+    smartSearchNotes,
+} from '../utils/vectorSearch.js';
+import {
+    EMBEDDING_MODEL,
+    isEmbeddingConfigured,
+    isEmbeddingRateLimitError,
+} from '../utils/embed.js';
 
 const MAX_NOTE_ATTACHMENTS = MAX_NOTE_IMAGES;
 const MIN_SUMMARY_CHARS = 20;
@@ -277,16 +295,23 @@ async function getUserTags(req, res) {
 
 async function searchNotes(req, res) {
     const query = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    const wantsSmartSearch = req.query.mode === 'smart';
 
     try {
+        // Always derive owner strictly from authenticated session, never request params
+        const sessionUserId = req.user._id;
         const {
             filter: baseFilter,
             tagFilter,
             summarizedOnly,
             pinnedOnly,
             imagesOnly,
-        } = applyNoteFilters(activeFilter(req.user._id), req.query);
+        } = applyNoteFilters(activeFilter(sessionUserId), req.query);
         const { key: sortKey, mongoSort, collation } = resolveSortOption(req.query.sort);
+        const hasExplicitSort =
+            req.query.sort === 'updated' ||
+            req.query.sort === 'title' ||
+            req.query.sort === 'created';
 
         const applySearchSort = (q) => {
             const sorted = q.sort(mongoSort);
@@ -300,10 +325,44 @@ async function searchNotes(req, res) {
             return res.status(200).json({ notes, total: notes.length, engine: 'mongodb' });
         }
 
+        let fellBackFromSmart = false;
+        let smartUsageEventId = null;
+        if (wantsSmartSearch) {
+            const smartUsage = await checkAndConsumeUsage({
+                userId: sessionUserId,
+                action: 'smart_search',
+            });
+            if (!smartUsage.allowed) {
+                return sendLimitExceeded(res, smartUsage);
+            }
+            smartUsageEventId = smartUsage.eventId;
+
+            try {
+                const smartResult = await smartSearchNotes({
+                    userId: sessionUserId,
+                    query,
+                    baseFilter,
+                });
+                const notes = hasExplicitSort
+                    ? sortNotesList(smartResult.notes, sortKey)
+                    : smartResult.notes;
+                return res.status(200).json({
+                    notes,
+                    total: notes.length,
+                    engine: 'vector',
+                    fallback: false,
+                });
+            } catch (vectorError) {
+                await refundUsage(smartUsageEventId);
+                fellBackFromSmart = true;
+                console.warn('Smart vector search failed, falling back to keyword search:', vectorError.message);
+            }
+        }
+
         if (isElasticsearchConfigured()) {
             try {
                 const result = await searchNotesInElasticsearch({
-                    userId: req.user._id,
+                    userId: sessionUserId,
                     query,
                     tag: tagFilter,
                     summarizedOnly,
@@ -316,6 +375,7 @@ async function searchNotes(req, res) {
                     notes: sortedNotes,
                     total: result?.total ?? sortedNotes.length,
                     engine: 'elasticsearch',
+                    fallback: fellBackFromSmart,
                 });
             } catch (esError) {
                 console.warn('Elasticsearch search failed, falling back to MongoDB:', esError.message);
@@ -331,6 +391,7 @@ async function searchNotes(req, res) {
                     notes,
                     total: notes.length,
                     engine: 'mongodb-fallback',
+                    fallback: fellBackFromSmart,
                 });
             }
         }
@@ -348,10 +409,212 @@ async function searchNotes(req, res) {
             notes,
             total: notes.length,
             engine: 'mongodb',
+            fallback: fellBackFromSmart,
         });
     } catch (error) {
         console.error('Error searching notes:', error);
         return res.status(500).json({ message: 'Internal Server Error in Searching Notes' });
+    }
+}
+
+const MAX_ASK_QUESTION_CHARS = 500;
+const TOP_RAG_CHUNKS = 5;
+
+const stripChunkHeader = (text = '') =>
+    String(text || '')
+        .replace(/^Title:[^\n]*\n(?:Tags:[^\n]*\n)?\s*/, '')
+        .trim();
+
+const buildSnippet = (text = '', maxLen = 180) => {
+    const clean = stripChunkHeader(text).replace(/\s+/g, ' ').trim();
+    if (clean.length <= maxLen) return clean;
+    return `${clean.slice(0, maxLen).trimEnd()}...`;
+};
+
+async function askNotes(req, res) {
+    let usageEventId = null;
+    let activeProvider = 'embedding';
+
+    try {
+        const question =
+            typeof req.body?.question === 'string' ? req.body.question.trim() : '';
+        if (!question) {
+            return res.status(400).json({ message: 'Please enter a question.' });
+        }
+        if (question.length > MAX_ASK_QUESTION_CHARS) {
+            return res.status(400).json({
+                message: `Question must be ${MAX_ASK_QUESTION_CHARS} characters or fewer.`,
+            });
+        }
+
+        if (!isEmbeddingConfigured() || !isGeminiConfigured()) {
+            return res.status(503).json({
+                message: 'Gemini is not configured yet (GEMINI_API_KEY).',
+            });
+        }
+
+        // Always derive user strictly from session
+        const sessionUserId = req.user._id;
+        const usage = await checkAndConsumeUsage({
+            userId: sessionUserId,
+            action: 'rag_ask',
+        });
+        if (!usage.allowed) {
+            return sendLimitExceeded(res, usage);
+        }
+        usageEventId = usage.eventId;
+
+        const minScore = getRagMinScore();
+        const chunkHits = await searchNoteChunksByVector({
+            userId: sessionUserId,
+            query: question,
+            limit: TOP_RAG_CHUNKS,
+            numCandidates: 100,
+            minScore,
+        });
+
+        // No relevant notes -> distinguish unindexed/partially indexed vaults from normal misses;
+        // do NOT call Gemini and do NOT refund quota.
+        if (chunkHits.length === 0) {
+            const [activeNoteCount, indexedNoteIds] = await Promise.all([
+                Note.countDocuments(activeFilter(sessionUserId)),
+                NoteChunk.distinct('noteId', {
+                    user: sessionUserId,
+                    model: EMBEDDING_MODEL,
+                }),
+            ]);
+            const indexedNoteCount = Array.isArray(indexedNoteIds) ? indexedNoteIds.length : 0;
+
+            if (activeNoteCount > 0 && indexedNoteCount === 0) {
+                return res.status(200).json({
+                    found: false,
+                    answer: "Your notes haven't been indexed for Ask yet. Please wait for background indexing to finish, or check back after setup completes.",
+                    sources: [],
+                    reason: 'notes_not_indexed',
+                    activeNoteCount,
+                    indexedNoteCount: 0,
+                    remaining: usage.remaining,
+                });
+            }
+
+            if (indexedNoteCount > 0 && indexedNoteCount < activeNoteCount) {
+                return res.status(200).json({
+                    found: false,
+                    answer: `Your notes are only partially indexed (${indexedNoteCount} of ${activeNoteCount} active notes indexed), so this question couldn't be matched yet.`,
+                    sources: [],
+                    reason: 'notes_partially_indexed',
+                    activeNoteCount,
+                    indexedNoteCount,
+                    remaining: usage.remaining,
+                });
+            }
+
+            return res.status(200).json({
+                found: false,
+                answer: NOT_FOUND_ANSWER,
+                sources: [],
+                reason: 'no_relevant_notes',
+                remaining: usage.remaining,
+            });
+        }
+
+        const uniqueNoteIds = [...new Set(chunkHits.map((h) => String(h.noteId)))];
+        const activeNotes = await Note.find({
+            _id: { $in: uniqueNoteIds },
+            ...activeFilter(sessionUserId),
+        })
+            .select('title tags')
+            .lean();
+
+        const noteById = new Map(activeNotes.map((n) => [String(n._id), n]));
+        const enrichedChunks = chunkHits
+            .filter((hit) => noteById.has(String(hit.noteId)))
+            .slice(0, TOP_RAG_CHUNKS)
+            .map((hit) => ({
+                noteId: String(hit.noteId),
+                title: noteById.get(String(hit.noteId))?.title || 'Untitled Note',
+                chunkIndex: hit.chunkIndex ?? 0,
+                text: hit.text,
+                score: Number(hit.score || 0),
+            }));
+
+        if (enrichedChunks.length === 0) {
+            return res.status(200).json({
+                found: false,
+                answer: NOT_FOUND_ANSWER,
+                sources: [],
+                reason: 'no_relevant_notes',
+                remaining: usage.remaining,
+            });
+        }
+
+        activeProvider = 'gemini';
+        const ragResult = await generateRagAnswer({
+            question,
+            chunks: enrichedChunks,
+        });
+
+        // If Gemini says the answer isn't in the chunks -> show NO source links; keep quota consumed
+        if (!ragResult.found || ragResult.citedNoteIds.length === 0) {
+            return res.status(200).json({
+                found: false,
+                answer: NOT_FOUND_ANSWER,
+                sources: [],
+                reason: 'answer_not_in_notes',
+                remaining: usage.remaining,
+            });
+        }
+
+        // Deduplicate multiple chunks from the same note while keeping accurate chunk counts
+        const sourceMap = new Map();
+        for (const chunk of enrichedChunks) {
+            if (!ragResult.citedNoteIds.includes(chunk.noteId)) continue;
+            const prev = sourceMap.get(chunk.noteId);
+            if (!prev) {
+                sourceMap.set(chunk.noteId, {
+                    noteId: chunk.noteId,
+                    title: chunk.title,
+                    score: Number(chunk.score.toFixed(4)),
+                    matchedChunks: 1,
+                    snippet: buildSnippet(chunk.text),
+                });
+            } else {
+                prev.matchedChunks += 1;
+                if (chunk.score > prev.score) {
+                    prev.score = Number(chunk.score.toFixed(4));
+                    prev.snippet = buildSnippet(chunk.text);
+                }
+            }
+        }
+
+        const sources = Array.from(sourceMap.values()).sort((a, b) => b.score - a.score);
+
+        return res.status(200).json({
+            found: true,
+            answer: ragResult.answer,
+            sources,
+            chunksConsidered: enrichedChunks.length,
+            remaining: usage.remaining,
+        });
+    } catch (error) {
+        // Refund ask quota ONLY on service failures (embedding / Atlas / Gemini errors)
+        await refundUsage(usageEventId);
+        console.error('Error in askNotes:', error.message);
+
+        if (activeProvider === 'embedding' && isEmbeddingRateLimitError(error)) {
+            return res.status(429).json({
+                message: 'Gemini embedding service is currently rate-limited. Please wait a minute and try again. Your Ask quota was refunded.',
+            });
+        }
+        if (activeProvider === 'gemini' && isGeminiRateLimitError(error)) {
+            return res.status(429).json({
+                message: 'Gemini is currently rate-limited. Please wait a minute and try again. Your Ask quota was refunded.',
+            });
+        }
+
+        return res.status(error.statusCode || 500).json({
+            message: error.statusCode ? error.message : 'Failed to answer your question.',
+        });
     }
 }
 
@@ -441,7 +704,10 @@ async function createNote(req, res) {
         });
 
         const savedNote = await newNote.save();
-        await indexNote(savedNote);
+        await Promise.all([
+            indexNote(savedNote),
+            enqueueNoteIndex(savedNote),
+        ]);
         res.status(201).json({ savedNote });
     } catch (error) {
         await refundUsage(usageEventId);
@@ -531,10 +797,13 @@ async function updateNote(req, res) {
         const nextAttachments = [...keptAttachments, ...uploadedAttachments];
         const nextCoverUrl = nextAttachments[0]?.url || '';
 
-        const shouldReindex =
+        const ragContentChanged =
             existingNote.title !== title ||
             existingNote.content !== content ||
-            !areTagListsEqual(prevTags, nextTags) ||
+            !areTagListsEqual(prevTags, nextTags);
+
+        const shouldReindex =
+            ragContentChanged ||
             prevCoverUrl !== nextCoverUrl ||
             prevAttachmentCount !== nextAttachments.length;
 
@@ -546,6 +815,9 @@ async function updateNote(req, res) {
         const updatedNote = await existingNote.save();
         if (shouldReindex) {
             await indexNote(updatedNote);
+        }
+        if (ragContentChanged) {
+            await enqueueNoteIndex(updatedNote);
         }
 
         if (idsToRemove.size > 0) {
@@ -591,9 +863,15 @@ async function toggleArchiveNote(req, res) {
         const updatedNote = await note.save();
 
         if (nextArchived) {
-            await removeNoteFromIndex(updatedNote._id);
+            await Promise.all([
+                removeNoteFromIndex(updatedNote._id),
+                removeNoteChunks(updatedNote._id, req.user._id),
+            ]);
         } else {
-            await indexNote(updatedNote);
+            await Promise.all([
+                indexNote(updatedNote),
+                enqueueNoteIndex(updatedNote),
+            ]);
         }
 
         return res.status(200).json({
@@ -803,7 +1081,10 @@ async function deleteNote(req, res) {
         note.archivedAt = null;
         await note.save();
 
-        await removeNoteFromIndex(note._id);
+        await Promise.all([
+            removeNoteFromIndex(note._id),
+            removeNoteChunks(note._id, req.user._id),
+        ]);
 
         res.status(200).json({ message: "Note moved to Recycle Bin.", note });
     } catch (error) {
@@ -827,7 +1108,10 @@ async function restoreNote(req, res) {
         note.deletedAt = null;
         await note.save();
 
-        await indexNote(note);
+        await Promise.all([
+            indexNote(note),
+            enqueueNoteIndex(note),
+        ]);
 
         return res.status(200).json({ message: "Note restored.", note });
     } catch (error) {
@@ -852,7 +1136,10 @@ async function permanentDeleteNote(req, res) {
             );
         }
 
-        await removeNoteFromIndex(deletedNote._id);
+        await Promise.all([
+            removeNoteFromIndex(deletedNote._id),
+            removeNoteChunks(deletedNote._id, req.user._id),
+        ]);
 
         return res.status(200).json({ message: "Note permanently deleted.", deletedNote });
     } catch (error) {
@@ -879,6 +1166,7 @@ async function emptyTrash(req, res) {
         await Promise.all([
             ...publicIds.map((publicId) => deleteCloudinaryImage(publicId)),
             ...trashedNotes.map((note) => removeNoteFromIndex(note._id)),
+            ...trashedNotes.map((note) => removeNoteChunks(note._id, req.user._id)),
         ]);
 
         const result = await Note.deleteMany({
@@ -902,6 +1190,7 @@ export {
     getArchivedNotes,
     getTrashNotes,
     searchNotes,
+    askNotes,
     reindexUserNotes,
     getNoteById,
     createNote,
