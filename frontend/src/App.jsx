@@ -13,6 +13,7 @@ const NotFoundPage = lazy(() => import("./components/NotFoundPage.jsx"));
 const LoginPage = lazy(() => import("./pages/LoginPage.jsx"));
 const ProfilePage = lazy(() => import("./pages/ProfilePage.jsx"));
 const ArchivePage = lazy(() => import("./pages/ArchivePage.jsx"));
+const AskPage = lazy(() => import("./pages/AskPage.jsx"));
 const TrashPage = lazy(() => import("./pages/TrashPage.jsx"));
 const VerifyEmailPage = lazy(() => import("./pages/VerifyEmailPage.jsx"));
 const ForgotPasswordPage = lazy(() => import("./pages/ForgotPasswordPage.jsx"));
@@ -130,6 +131,10 @@ function AppShell() {
             <Route
               path="/archive"
               element={user ? <ArchivePage user={user} setUser={setUser} /> : <Navigate to="/login" />}
+            />
+            <Route
+              path="/ask"
+              element={user ? <AskPage user={user} setUser={setUser} /> : <Navigate to="/login" />}
             />
             <Route
               path="/trash"

@@ -9,6 +9,8 @@ import {
   reindexAllNotes,
 } from './config/elasticsearch.js';
 import { purgeExpiredDeletionAccounts } from './utils/accountCleanup.js';
+import { isEmbeddingConfigured } from './utils/embed.js';
+import { getRagWorkerConfig, processPendingRagJobs } from './utils/ragSync.js';
 import rateLimiter from './middleware/rateLimiter.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -77,6 +79,7 @@ if (process.env.NODE_ENV === 'production') {
   const NOINDEX_PREFIXES = [
     '/profile',
     '/archive',
+    '/ask',
     '/trash',
     '/create',
     '/notes',
@@ -127,6 +130,19 @@ connectDB().then(() => {
         )
       )
       .catch((err) => console.warn('Elasticsearch startup sync skipped:', err.message));
+  }
+
+  if (isEmbeddingConfigured()) {
+    const { workerIntervalMs } = getRagWorkerConfig();
+    processPendingRagJobs().catch((err) =>
+      console.warn('Initial RAG sync tick skipped:', err.message)
+    );
+    const ragTimer = setInterval(() => {
+      processPendingRagJobs().catch((err) =>
+        console.warn('Scheduled RAG sync tick failed:', err.message)
+      );
+    }, workerIntervalMs);
+    ragTimer.unref?.();
   }
 }).catch((err) => {
   console.error('Failed to start server due to DB connection error:', err);

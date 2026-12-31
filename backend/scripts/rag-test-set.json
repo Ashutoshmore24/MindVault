@@ -1,0 +1,41 @@
+{
+  "notes": [
+    { "title": "Who can use MindVault", "content": "MindVault is only for people aged 18 or older. Creating an account confirms you are at least 18." },
+    { "title": "What we store about your account", "content": "Display name, email address, verification status, profile picture URL and connected sign-in methods (email, Google or GitHub). Passwords are hashed with bcrypt and never stored in plain text." },
+    { "title": "Note limits", "content": "A note can have up to 5 lowercase tags of 20 characters each. You can attach at most 5 images per note, 5 MB each and 15 MB in total. Images are stored on Cloudinary." },
+    { "title": "Voice and AI tools", "content": "Summarize, grammar fix, title suggestion and voice transcription use Google Gemini's unpaid tier. Google may use what you submit to improve its products, and human reviewers may read it. Audio up to 15 MB is held in memory only. Do not use AI tools on sensitive information." },
+    { "title": "Daily quotas", "content": "Per 24 hours: 20 AI requests, 5 notes with image uploads, 3 avatar uploads, 3 verification emails, 3 password reset emails, 3 password changes and 1 account deletion request." },
+    { "title": "Cookies and browser storage", "content": "The connect.sid cookie keeps you signed in for 14 days. The theme choice and unsaved drafts are kept in localStorage. Drafts are cleared on save, discard or sign-out." },
+    { "title": "Email links and security", "content": "Email verification links expire after 24 hours. Password reset links expire after 30 minutes or 3 failed attempts. Changing your password signs out other sessions. Emails are sent through Brevo." },
+    { "title": "Archive and recycle bin", "content": "Archived notes are kept until you unarchive or delete them. Notes in the recycle bin are never purged automatically; they stay until you restore or permanently delete them. Neither appears in the search index." },
+    { "title": "Leaving MindVault", "content": "You can export your data as a JSON file. Account deletion is scheduled with a 5-day grace period before the account is permanently removed." },
+    { "title": "Security limitations", "content": "MindVault does not offer end-to-end encryption. Notes are stored in readable form in MongoDB. There are no advertising networks or analytics trackers, and personal information is not sold." },
+    { "title": "Contact and feedback", "content": "Feedback is collected through a Google Form. The contact form on the landing page sends your name, email and message through Web3Forms." }
+  ],
+  "questions": [
+    { "question": "Can a 16 year old sign up?", "expected": "Who can use MindVault" },
+    { "question": "Are my login credentials kept as readable text?", "expected": "What we store about your account" },
+    { "question": "Which ways of signing in are recorded?", "expected": "What we store about your account" },
+    { "question": "How many labels can I put on one note?", "expected": "Note limits" },
+    { "question": "Where do my pictures get saved?", "expected": "Note limits" },
+    { "question": "Could a real person see the text I send for summarising?", "expected": "Voice and AI tools" },
+    { "question": "Is my voice recording saved on the server's disk?", "expected": "Voice and AI tools" },
+    { "question": "How many times a day can I use the smart writing helpers?", "expected": "Daily quotas" },
+    { "question": "How often can I change my profile photo?", "expected": "Daily quotas" },
+    { "question": "How long do I stay logged in?", "expected": "Cookies and browser storage" },
+    { "question": "What happens to half written notes if I close the tab?", "expected": "Cookies and browser storage" },
+    { "question": "My reset link stopped working, how long was it valid?", "expected": "Email links and security" },
+    { "question": "If I update my password, do my other devices stay signed in?", "expected": "Email links and security" },
+    { "question": "Will trashed notes vanish on their own after a month?", "expected": "Archive and recycle bin" },
+    { "question": "Do hidden away notes show up when I search?", "expected": "Archive and recycle bin" },
+    { "question": "How can I download all my information?", "expected": "Leaving MindVault" },
+    { "question": "mera account delete karne ke baad kitne din milte hain?", "expected": "Leaving MindVault" },
+    { "question": "Can the server read what I write?", "expected": "Security limitations" },
+    { "question": "Are there ads or tracking?", "expected": "Security limitations" },
+    { "question": "How do I send a suggestion to the developer?", "expected": "Contact and feedback" },
+    { "question": "How much does the premium plan cost?", "expected": null },
+    { "question": "Is there an Android app on the Play Store?", "expected": null },
+    { "question": "Can I share a note with a friend to edit together?", "expected": null },
+    { "question": "What is the syllabus for my DAA exam?", "expected": null }
+  ]
+}
