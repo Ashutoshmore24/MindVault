@@ -353,3 +353,82 @@ let privacyHtml = baseTemplate
 fs.mkdirSync(distPrivacyDir, { recursive: true });
 fs.writeFileSync(distPrivacyPath, privacyHtml, "utf8");
 console.log("Pre-rendered Privacy Policy page into dist/privacy/index.html");
+
+// =========================================================
+// 3. Pre-render Sign In / Sign Up (/login) -> dist/login/index.html
+// =========================================================
+const LOGIN_META = {
+  title: "Sign In — MindVault",
+  description:
+    "Sign in or create your free MindVault account to capture notes, record voice memos, summarize with AI, and search instantly.",
+  canonical: "https://mindvault-0kwn.onrender.com/login",
+};
+
+const loginPrerenderedHtml = `
+<div style="min-height:100vh;background:#060913;color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;display:flex;flex-direction:column;">
+  <header style="border-bottom:1px solid rgba(255,255,255,0.1);padding:16px 24px;">
+    <div style="max-width:1152px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;">
+      <a href="/" style="display:flex;align-items:center;gap:10px;text-decoration:none;color:#f8fafc;font-weight:800;font-size:20px;">
+        <img src="/mindvault_logo.webp" alt="MindVault logo" width="36" height="36" style="border-radius:10px;" />
+        <span>MindVault</span>
+      </a>
+      <nav aria-label="Primary navigation" style="display:flex;gap:16px;align-items:center;">
+        <a href="/privacy" style="color:#cbd5e1;text-decoration:none;font-size:14px;">Privacy Policy</a>
+        <a href="/" style="color:#cbd5e1;text-decoration:none;font-size:14px;">Home</a>
+      </nav>
+    </div>
+  </header>
+  <main style="flex:1;max-width:560px;margin:0 auto;padding:64px 24px;text-align:center;">
+    <h1 style="margin:0 0 14px;font-size:36px;line-height:1.15;font-weight:800;color:#f8fafc;">Sign in to MindVault</h1>
+    <p style="margin:0 0 24px;font-size:16px;line-height:1.6;color:#94a3b8;">${escapeHtml(LOGIN_META.description)}</p>
+    <p style="margin:0;font-size:14px;color:#94a3b8;">Enable JavaScript to sign in with email and password, Google, or GitHub. Review our <a href="/privacy" style="color:#a78bfa;">Privacy Policy</a>.</p>
+  </main>
+  ${renderFooterHtml()}
+</div>`.trim();
+
+const escLoginTitle = escapeHtml(LOGIN_META.title);
+const escLoginDesc = escapeHtml(LOGIN_META.description);
+const escLoginCanonical = escapeHtml(LOGIN_META.canonical);
+
+const loginHtml = baseTemplate
+  .replace(/<title>[\s\S]*?<\/title>/, `<title>${escLoginTitle}</title>`)
+  .replace(
+    /<meta\s+name="description"\s+content="[\s\S]*?"\s*\/>/,
+    `<meta name="description" content="${escLoginDesc}" />`
+  )
+  .replace(
+    /<link\s+rel="canonical"\s+href="[^"]*"\s*\/>/,
+    `<link rel="canonical" href="${escLoginCanonical}" />`
+  )
+  .replace(
+    /<meta\s+property="og:url"\s+content="[^"]*"\s*\/>/,
+    `<meta property="og:url" content="${escLoginCanonical}" />`
+  )
+  .replace(
+    /<meta\s+property="og:title"\s+content="[^"]*"\s*\/>/,
+    `<meta property="og:title" content="${escLoginTitle}" />`
+  )
+  .replace(
+    /<meta\s+property="og:description"\s+content="[\s\S]*?"\s*\/>/,
+    `<meta property="og:description" content="${escLoginDesc}" />`
+  )
+  .replace(
+    /<meta\s+name="twitter:url"\s+content="[^"]*"\s*\/>/,
+    `<meta name="twitter:url" content="${escLoginCanonical}" />`
+  )
+  .replace(
+    /<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/>/,
+    `<meta name="twitter:title" content="${escLoginTitle}" />`
+  )
+  .replace(
+    /<meta\s+name="twitter:description"\s+content="[\s\S]*?"\s*\/>/,
+    `<meta name="twitter:description" content="${escLoginDesc}" />`
+  )
+  .replace(/\s*<!-- Structured Data \(JSON-LD\) -->\s*<script type="application\/ld\+json">[\s\S]*?<\/script>/, "")
+  .replace(rootTarget, `<div id="root">${loginPrerenderedHtml}</div>`);
+
+const distLoginDir = path.join(distDir, "login");
+const distLoginPath = path.join(distLoginDir, "index.html");
+fs.mkdirSync(distLoginDir, { recursive: true });
+fs.writeFileSync(distLoginPath, loginHtml, "utf8");
+console.log("Pre-rendered Login page into dist/login/index.html");

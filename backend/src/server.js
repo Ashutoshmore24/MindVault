@@ -13,6 +13,7 @@ import { isEmbeddingConfigured } from './utils/embed.js';
 import { syncPolicyChunks } from './utils/privacyPolicyRag.js';
 import { getRagWorkerConfig, processPendingRagJobs } from './utils/ragSync.js';
 import rateLimiter from './middleware/rateLimiter.js';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { dirname } from 'path';
@@ -35,6 +36,32 @@ const PORT = process.env.PORT || 5000;
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
+const FRONTEND_DIST_DIR = path.join(__dirname, '../../frontend/dist');
+const FRONTEND_PUBLIC_DIR = path.join(__dirname, '../../frontend/public');
+
+const resolveSeoFile = (filename) => {
+  const distFile = path.join(FRONTEND_DIST_DIR, filename);
+  return fs.existsSync(distFile) ? distFile : path.join(FRONTEND_PUBLIC_DIR, filename);
+};
+
+// Serve crawler files BEFORE cors, session, passport, body parsers, rateLimiter, or SPA catch-all
+app.get('/robots.txt', (_req, res) => {
+  res.status(200).sendFile(resolveSeoFile('robots.txt'), {
+    headers: {
+      'Content-Type': 'text/plain; charset=UTF-8',
+      'Cache-Control': 'public, max-age=3600',
+    },
+  });
+});
+
+app.get('/sitemap.xml', (_req, res) => {
+  res.status(200).sendFile(resolveSeoFile('sitemap.xml'), {
+    headers: {
+      'Content-Type': 'application/xml; charset=UTF-8',
+      'Cache-Control': 'public, max-age=3600',
+    },
+  });
+});
 
 // middlewares
 if (process.env.NODE_ENV !== 'production') {
@@ -65,18 +92,28 @@ app.use(passport.session());
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+app.use(['/api', '/auth'], (_req, res, next) => {
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  next();
+});
 app.use(['/api', '/auth'], rateLimiter);
 
 app.use('/api/notes', notesRoutes);
 app.use('/auth', authRoutes);
 
 if (process.env.NODE_ENV === 'production') {
-  app.get('/privacy', (_req, res) => {
-    res.sendFile(path.join(__dirname, '../../frontend/dist/privacy/index.html'));
+  app.get('/login', (_req, res) => {
+    const loginHtml = path.join(FRONTEND_DIST_DIR, 'login/index.html');
+    res.sendFile(fs.existsSync(loginHtml) ? loginHtml : path.join(FRONTEND_DIST_DIR, 'index.html'));
   });
 
-  app.use(express.static(path.join(__dirname, '../../frontend/dist')));
+  app.get('/privacy', (_req, res) => {
+    res.sendFile(path.join(FRONTEND_DIST_DIR, 'privacy/index.html'));
+  });
 
+  app.use(express.static(FRONTEND_DIST_DIR));
+
+  const PUBLIC_HTML_PATHS = new Set(['/', '/login', '/privacy']);
   const NOINDEX_PREFIXES = [
     '/profile',
     '/archive',
@@ -90,10 +127,14 @@ if (process.env.NODE_ENV === 'production') {
   ];
 
   app.get('*', (req, res) => {
-    if (NOINDEX_PREFIXES.some((prefix) => req.path === prefix || req.path.startsWith(`${prefix}/`))) {
+    const cleanPath = req.path.replace(/\/+$/, '') || '/';
+    const isExplicitNoindex = NOINDEX_PREFIXES.some(
+      (prefix) => cleanPath === prefix || cleanPath.startsWith(`${prefix}/`)
+    );
+    if (isExplicitNoindex || !PUBLIC_HTML_PATHS.has(cleanPath)) {
       res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     }
-    res.sendFile(path.join(__dirname, '../../frontend/dist/index.html'));
+    res.sendFile(path.join(FRONTEND_DIST_DIR, 'index.html'));
   });
 
 }
