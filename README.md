@@ -1,25 +1,25 @@
 <div align="center">
-
+ 
 <img src="frontend/public/mindvault_logo.png" alt="MindVault Logo" width="100" />
-
+ 
 # MindVault
-
+ 
 ### Your thoughts. Your space. Your knowledge.
-
+ 
 Capture ideas in Markdown or voice, organize with tags, pin, archive, and find everything when you need it.
-
+ 
 **[Live Demo](https://mindvault-0kwn.onrender.com)** · **[Send Feedback](https://docs.google.com/forms/d/e/1FAIpQLSfIcuydLta9A_ul_x99cbdLkujeKpptnpovGOy5jZ0WsGay4A/viewform?usp=publish-editor)** · **[Report Issue](https://github.com/Ashutoshmore24/MindVault/issues)**
-
+ 
 </div>
-
+ 
 ---
-
+ 
 ## ✨ About MindVault
-
+ 
 MindVault is a personal note-taking workspace designed to keep your thoughts organized, searchable, and portable. Version 1.0 brings together rich Markdown editing, voice transcription, Gemini AI helpers, tags, combinable filters, sorting, local draft autosave, and Markdown/PDF exports in one responsive web app.
-
+ 
 ## 🚀 Features
-
+ 
 - **Smart Notes & Organization** — Create, edit, pin, archive, soft-delete (Recycle Bin), restore, and paginate notes with **Load More**.
 - **Tags** — Add up to 5 lowercase tags per note (max 20 characters each, no duplicates), validated on both frontend and backend.
 - **Combinable Filters & Sorting** — Filter by **Pinned**, **Summarized**, **With images**, and clickable `#tag` chips (with live counts from `GET /api/notes/tags`). Sort by **Created date**, **Updated date**, or **Title (A–Z)** while keeping pinned notes first—works with search and pagination.
@@ -36,35 +36,47 @@ MindVault is a personal note-taking workspace designed to keep your thoughts org
 - **Usage Limits & Rate Limiting** — Rolling 24-hour per-user quotas (atomic MongoDB buckets) and Upstash Redis rate limiting.
 - **Privacy & Legal** — Public `/privacy` page, reusable footer with GitHub and Google Forms Feedback link, JSON data export, and 5-day account deletion grace period.
 - **Responsive UI** — Mobile hamburger drawer, smooth animations with `prefers-reduced-motion` support, and instant dark/light mode.
+ 
+## 🧠 How RAG Works
+ 
+- MindVault RAG workflow
+<img width="2340" height="2025" alt="mindvault-rag-flow" src="https://github.com/user-attachments/assets/8e0fc713-ddff-4a79-b4ad-cc28fb1e9b3b" />
 
+
+ 
+1. **Indexing:** saved notes and the privacy policy are split into chunks and embedded with Gemini.
+2. **Storage:** the vectors are kept in MongoDB, with policy chunks separate from note chunks.
+3. **Ask:** follow-ups are rewritten, the most relevant chunks are retrieved, and Gemini answers only from them, with source links.
+4. **Smart search:** notes are matched by meaning, and weak matches are filtered out.
+ 
 ## 📸 Screenshots
-
+ 
 | Dashboard (Dark Theme) | Rich Markdown Editor (Split View) |
 |---|---|
 | ![MindVault Dashboard](frontend/public/screenshots/dashboard.webp) | ![MindVault Split Markdown Editor](frontend/public/screenshots/editor-split.webp) |
-
+ 
 | AI Summary View | Typo-Tolerant Fuzzy Search |
 |---|---|
 | ![MindVault AI Summary](frontend/public/screenshots/ai-summary.webp) | ![MindVault Fuzzy Search](frontend/public/screenshots/search-typo.webp) |
-
+ 
 <div align="center">
-
+ 
 <img src="frontend/public/screenshots/mobile-dashboard.webp" alt="MindVault Mobile Dashboard" width="280" />
-
+ 
 </div>
-
+ 
 ## 🏷️ Version 1.1.0 (RAG)
-
+ 
 - **Background RAG Indexing:** `NoteChunk` (512-dim **Gemini Embedding 2** `gemini-embedding-2` vectors, model-scoped so vectors from different models are never compared) + durable `RagSyncJob` queue persisted before save responses return; Markdown chunking (~300–500 tokens with title & tags), SHA-256 content-hash dedupe, stale-write re-read guards, RPM/TPM/daily-RPD safety throttling below free-tier limits, retry worker (keeps `429` jobs `pending`), and `backend/scripts/backfillEmbeddings.js`.
 - **Smart Search:** `GET /api/notes/search?mode=smart` powered by Atlas `$vectorSearch` with session-only `user` + `model` filtering, empirical `minScore=0.81` + `maxGap=0.03` noise filtering (**"No close matches"** empty state), frontend **Smart search** toggle, per-user daily quota (`30 / 24h`), and keyword fallback.
 - **Ask Your Notes (`/ask`):** `POST /api/notes/ask` retrieving top 5 chunks (`RAG_MIN_SCORE`), follow-up question rewriting via a server-enforced unstored ~2,000-token window of complete exchanges (with **New chat**), strict grounded Gemini answers with prompt-injection defense (`<notes_data>` delimiter), server-mapped integer citations (`citedChunkNumbers` `1`–`5`, invalid/duplicate values ignored, unverified answers suppressed), clear unindexed/partially indexed messaging, `25 / 24h` quota (refunded only on service errors), and clean chat UI.
 - **Evaluation Scripts:** `backend/scripts/evalSearch.js` (Atlas `$vectorSearch` vs Elasticsearch vs keyword + two-user isolation + threshold sweep) and `backend/scripts/evalAsk.js` (live Gemini Ask + prompt-injection test note).
 - **Privacy & Config:** Updated `/privacy` for Gemini Embedding 2 on the unpaid tier (plus `rag_provider_quota` daily counter), and `backend/.env.example`.
-
+ 
 ## 🏷️ Version 1.0
-
+ 
 **MindVault v1.0.0** marks the first complete release of the core product:
-
+ 
 - Public **Vault** landing page (`/`) and pre-rendered **Privacy Policy** (`/privacy`) with `sitemap.xml` and `robots.txt`.
 - Full note lifecycle: create, edit, pin, archive, Recycle Bin, restore, and permanent delete.
 - **Tags** (max 5/note, 20 chars, lowercase, no duplicates) indexed in MongoDB and Elasticsearch and included in JSON export.
@@ -75,18 +87,18 @@ MindVault is a personal note-taking workspace designed to keep your thoughts org
 - **18+ eligibility notice** on signup and in the privacy policy.
 - **Google Forms Feedback** links in the site footer and Profile page.
 - Automated backend tests (`node:test`) covering tag validation, filtering, sorting, search, export, and ownership checks.
-
+ 
 ## 🔮 Future Scope
-
+ 
 - Shareable read-only note links or collaborative workspaces.
 - Bulk actions (archive, tag, or delete multiple notes at once).
 - Folders / notebooks or nested collections alongside tags.
 - Full-vault export as a ZIP of Markdown files (in addition to JSON).
 - Offline-first editing with background sync.
 - Optional paid Gemini API tier or bring-your-own-key mode for private AI processing.
-
+ 
 ## 🛠️ Built With
-
+ 
 | Frontend | Backend & Services |
 |---|---|
 | React 19 | Node.js & Express |
@@ -97,11 +109,11 @@ MindVault is a personal note-taking workspace designed to keep your thoughts org
 | Lucide React | Cloudinary (image storage) |
 | React Markdown + remark-gfm | Google Gemini AI (`@google/genai`) |
 | React Hot Toast | Brevo Email API |
-
+ 
 ## 🛡️ Usage Limits (Rolling 24-Hour Window)
-
+ 
 Per-user quotas use atomic single-document MongoDB buckets (`usage_buckets`, 24h TTL) and return `429` with `Retry-After` headers when exceeded:
-
+ 
 | Action | Limit | Cooldown / Extra Rules |
 |---|---|---|
 | Email verification / resend | 3 / day | 60-second cooldown (signup counts as #1) |
@@ -114,9 +126,9 @@ Per-user quotas use atomic single-document MongoDB buckets (`usage_buckets`, 24h
 | AI requests (summarize / grammar / title / voice) | 20 / day | Shared across editor AI tools; refunded on error |
 | Ask your notes (`rag_ask`) | 25 / day | 1 quota per question (including follow-up rewrites); refunded only on embedding/Atlas/Gemini failures (not "no relevant notes") |
 | Smart search (`smart_search`) | 30 / day | Empty queries never call Gemini; refunded on fallback error |
-
+ 
 ## 🏗️ Project Structure
-
+ 
 ```text
 MindVault/
 ├── backend/
@@ -143,57 +155,57 @@ MindVault/
 ├── package.json
 └── README.md
 ```
-
+ 
 ## Architecture Diagram
-
+ 
 <img width="1562" height="1449" alt="Architecture_diag" src="https://github.com/user-attachments/assets/226e8b96-e243-4ae2-aac3-31f32a469828" />
-
+ 
 ## ⚡ Getting Started (Local Setup)
-
+ 
 **1. Clone the repository**
-
+ 
 ```bash
 git clone https://github.com/Ashutoshmore24/MindVault.git
 cd MindVault
 ```
-
+ 
 **2. Install dependencies**
-
+ 
 ```bash
 npm install --prefix backend
 npm install --prefix frontend
 ```
-
+ 
 **3. Configure environment variables**
-
+ 
 Create `backend/.env` (see `backend/.env.example` for all supported variables). Required for local use: `PORT`, `SESSION_SECRET`, `CLIENT_URL`, and `MONGO_URL`. Optional integrations fall back cleanly when unset (MongoDB search when Elasticsearch or `GEMINI_API_KEY` is unset; console verification/reset links in dev when Brevo is unset).
-
+ 
 **4. Run tests, lint, and build**
-
+ 
 ```bash
 npm test --prefix backend
 npm run lint --prefix frontend
 npm run build --prefix frontend
 ```
-
+ 
 **5. Start the development servers**
-
+ 
 Open two terminals:
-
+ 
 ```bash
 # Terminal 1 — Backend
 npm run dev --prefix backend
-
+ 
 # Terminal 2 — Frontend
 npm run dev --prefix frontend
 ```
-
+ 
 **6. Open MindVault**
-
+ 
 Visit `http://localhost:5173`.
-
+ 
 ## 🔐 Environment Variables
-
+ 
 | Variable | Purpose |
 |---|---|
 | `PORT` | Backend server port (default `5000`) |
@@ -215,32 +227,33 @@ Visit `http://localhost:5173`.
 | `GEMINI_EMBED_BATCH_SIZE` / `RAG_WORKER_MAX_RPM` | Backfill & retry-worker throttling (defaults batch `16`, worker `30` items/min) |
 | `BREVO_API_KEY` | Transactional email delivery via Brevo API |
 | `EMAIL_FROM` / `EMAIL_FROM_NAME` | Verified sender email and display name |
-
+ 
 **Important:** Never commit your `.env` file or expose API credentials.
-
+ 
 ## ☁️ Deployment
-
+ 
 MindVault is deployed on **Render** (`https://mindvault-0kwn.onrender.com`). The build runs `npm run build` (which installs backend + frontend deps, builds Vite, and pre-renders `/` and `/privacy` into `frontend/dist`).
-
+ 
 ## 🤝 Contributing
-
+ 
 Contributions, suggestions, and bug reports are welcome.
-
+ 
 1. Fork the repository.
 2. Create a new branch.
 3. Make your changes and run tests/build.
 4. Submit a Pull Request.
-
+ 
 ## 📜 License
-
+ 
 This project is licensed under the **[MIT License](https://github.com/Ashutoshmore24/MindVault/blob/main/LICENSE)**.
-
+ 
 ---
-
+ 
 <div align="center">
-
+ 
 ### Made with 💜 by [Ashutosh More](https://github.com/Ashutoshmore24)
-
+ 
 *Capture. Organize. Remember.*
-
+ 
 </div>
+ 
