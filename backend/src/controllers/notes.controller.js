@@ -18,10 +18,12 @@ import {
     generateRagAnswer,
     isGeminiConfigured,
     isGeminiRateLimitError,
+    rewriteFollowUpQuestion,
     suggestNoteTitle,
     summarizeNoteContent,
     transcribeAudioBuffer,
 } from '../config/gemini.js';
+import { trimConversationHistory } from '../utils/chatHistory.js';
 import {
     MAX_IMAGE_SIZE_BYTES,
     MAX_NOTE_IMAGES,
@@ -46,9 +48,11 @@ import {
 } from '../utils/vectorSearch.js';
 import {
     EMBEDDING_MODEL,
+    embed,
     isEmbeddingConfigured,
     isEmbeddingRateLimitError,
 } from '../utils/embed.js';
+import { searchPolicyChunksByVector } from '../utils/privacyPolicyRag.js';
 
 const MAX_NOTE_ATTACHMENTS = MAX_NOTE_IMAGES;
 const MIN_SUMMARY_CHARS = 20;
@@ -455,6 +459,9 @@ async function askNotes(req, res) {
 
         // Always derive user strictly from session
         const sessionUserId = req.user._id;
+        // Enforce server-side token-budget window on untrusted client history (never stored)
+        const trimmedHistory = trimConversationHistory(req.body?.history);
+
         const usage = await checkAndConsumeUsage({
             userId: sessionUserId,
             action: 'rag_ask',
@@ -464,18 +471,76 @@ async function askNotes(req, res) {
         }
         usageEventId = usage.eventId;
 
+        let searchQuestion = question;
+        if (trimmedHistory.length > 0) {
+            activeProvider = 'gemini';
+            searchQuestion = await rewriteFollowUpQuestion({
+                question,
+                history: trimmedHistory,
+            });
+        }
+        const rewrittenQuestion =
+            trimmedHistory.length > 0 && searchQuestion !== question ? searchQuestion : null;
+
+        activeProvider = 'embedding';
         const minScore = getRagMinScore();
-        const chunkHits = await searchNoteChunksByVector({
-            userId: sessionUserId,
-            query: question,
+        const [queryVector] = await embed([searchQuestion], 'query', {
+            maxRetries: 0,
+            waitForBudget: false,
+        });
+
+        let noteHits = [];
+        let noteSearchError = null;
+        try {
+            noteHits = await searchNoteChunksByVector({
+                userId: sessionUserId,
+                query: searchQuestion,
+                queryVector,
+                limit: TOP_RAG_CHUNKS,
+                numCandidates: 100,
+                minScore,
+            });
+        } catch (err) {
+            // An unindexed or unavailable notes vector index must not block Privacy Policy answers
+            noteSearchError = err;
+            console.warn('Note vector search unavailable; continuing with policy chunks:', err.message);
+        }
+
+        const policyHits = await searchPolicyChunksByVector({
+            queryVector,
             limit: TOP_RAG_CHUNKS,
-            numCandidates: 100,
             minScore,
         });
 
-        // No relevant notes -> distinguish unindexed/partially indexed vaults from normal misses;
-        // do NOT call Gemini and do NOT refund quota.
-        if (chunkHits.length === 0) {
+        const uniqueNoteIds = [...new Set(noteHits.map((h) => String(h.noteId)))];
+        const activeNotes =
+            uniqueNoteIds.length > 0
+                ? await Note.find({
+                    _id: { $in: uniqueNoteIds },
+                    ...activeFilter(sessionUserId),
+                })
+                    .select('title tags')
+                    .lean()
+                : [];
+
+        const noteById = new Map(activeNotes.map((n) => [String(n._id), n]));
+        const enrichedNoteChunks = noteHits
+            .filter((hit) => noteById.has(String(hit.noteId)))
+            .map((hit) => ({
+                sourceType: 'note',
+                noteId: String(hit.noteId),
+                title: noteById.get(String(hit.noteId))?.title || 'Untitled Note',
+                chunkIndex: hit.chunkIndex ?? 0,
+                text: hit.text,
+                score: Number(hit.score || 0),
+            }))
+            .sort((a, b) => b.score - a.score);
+
+        // No relevant notes or policy sections -> keep unindexed/partially indexed notices when notes are missing
+        if (enrichedNoteChunks.length === 0 && policyHits.length === 0) {
+            if (noteSearchError) {
+                throw noteSearchError;
+            }
             const [activeNoteCount, indexedNoteIds] = await Promise.all([
                 Note.countDocuments(activeFilter(sessionUserId)),
                 NoteChunk.distinct('noteId', {
@@ -518,66 +583,74 @@ async function askNotes(req, res) {
             });
         }
 
-        const uniqueNoteIds = [...new Set(chunkHits.map((h) => String(h.noteId)))];
-        const activeNotes = await Note.find({
-            _id: { $in: uniqueNoteIds },
-            ...activeFilter(sessionUserId),
-        })
-            .select('title tags')
-            .lean();
-
-        const noteById = new Map(activeNotes.map((n) => [String(n._id), n]));
-        const enrichedChunks = chunkHits
-            .filter((hit) => noteById.has(String(hit.noteId)))
-            .slice(0, TOP_RAG_CHUNKS)
-            .map((hit) => ({
-                noteId: String(hit.noteId),
-                title: noteById.get(String(hit.noteId))?.title || 'Untitled Note',
-                chunkIndex: hit.chunkIndex ?? 0,
-                text: hit.text,
-                score: Number(hit.score || 0),
-            }));
-
-        if (enrichedChunks.length === 0) {
-            return res.status(200).json({
-                found: false,
-                answer: NOT_FOUND_ANSWER,
-                sources: [],
-                reason: 'no_relevant_notes',
-                remaining: usage.remaining,
-            });
-        }
+        // Merge up to TOP_RAG_CHUNKS (5): reserve up to 2 slots for authoritative policy hits
+        // when both notes and policy match so contradicting notes cannot crowd out the policy.
+        const maxReservedPolicy = enrichedNoteChunks.length > 0 ? 2 : TOP_RAG_CHUNKS;
+        const selectedPolicy = policyHits.slice(0, maxReservedPolicy);
+        const remainingSlots = Math.max(0, TOP_RAG_CHUNKS - selectedPolicy.length);
+        const selectedNotes = enrichedNoteChunks.slice(0, remainingSlots);
+        const combinedChunks = [...selectedPolicy, ...selectedNotes]
+            .sort((a, b) => b.score - a.score)
+            .slice(0, TOP_RAG_CHUNKS);
 
         activeProvider = 'gemini';
         const ragResult = await generateRagAnswer({
-            question,
-            chunks: enrichedChunks,
+            question: searchQuestion,
+            chunks: combinedChunks,
         });
 
+        const citedSources = Array.isArray(ragResult.citedSources) && ragResult.citedSources.length > 0
+            ? ragResult.citedSources
+            : (ragResult.citedNoteIds || []).map((noteId) => ({ sourceType: 'note', noteId }));
+
         // If Gemini says the answer isn't in the chunks -> show NO source links; keep quota consumed
-        if (!ragResult.found || ragResult.citedNoteIds.length === 0) {
+        if (!ragResult.found || citedSources.length === 0) {
             return res.status(200).json({
                 found: false,
                 answer: NOT_FOUND_ANSWER,
                 sources: [],
                 reason: 'answer_not_in_notes',
+                rewrittenQuestion,
                 remaining: usage.remaining,
             });
         }
 
-        // Deduplicate multiple chunks from the same note while keeping accurate chunk counts
+        // Deduplicate multiple chunks from the same note or policy section while keeping accurate counts
+        const citedKeys = new Set(
+            citedSources.map((s) =>
+                s.sourceType === 'policy' ? `policy:${s.sectionId}` : `note:${s.noteId}`
+            )
+        );
         const sourceMap = new Map();
-        for (const chunk of enrichedChunks) {
-            if (!ragResult.citedNoteIds.includes(chunk.noteId)) continue;
-            const prev = sourceMap.get(chunk.noteId);
+        for (const chunk of combinedChunks) {
+            const isPolicy = chunk.sourceType === 'policy';
+            const key = isPolicy ? `policy:${chunk.sectionId}` : `note:${chunk.noteId}`;
+            if (!citedKeys.has(key)) continue;
+
+            const prev = sourceMap.get(key);
             if (!prev) {
-                sourceMap.set(chunk.noteId, {
-                    noteId: chunk.noteId,
-                    title: chunk.title,
-                    score: Number(chunk.score.toFixed(4)),
-                    matchedChunks: 1,
-                    snippet: buildSnippet(chunk.text),
-                });
+                sourceMap.set(
+                    key,
+                    isPolicy
+                        ? {
+                            sourceType: 'policy',
+                            sectionId: chunk.sectionId,
+                            title: 'Privacy Policy',
+                            sectionTitle: chunk.sectionTitle,
+                            url: chunk.url || `/privacy#${chunk.sectionId}`,
+                            score: Number(chunk.score.toFixed(4)),
+                            matchedChunks: 1,
+                            snippet: buildSnippet(chunk.text),
+                        }
+                        : {
+                            sourceType: 'note',
+                            noteId: chunk.noteId,
+                            title: chunk.title,
+                            score: Number(chunk.score.toFixed(4)),
+                            matchedChunks: 1,
+                            snippet: buildSnippet(chunk.text),
+                        }
+                );
             } else {
                 prev.matchedChunks += 1;
                 if (chunk.score > prev.score) {
@@ -593,7 +666,8 @@ async function askNotes(req, res) {
             found: true,
             answer: ragResult.answer,
             sources,
-            chunksConsidered: enrichedChunks.length,
+            chunksConsidered: combinedChunks.length,
+            rewrittenQuestion,
             remaining: usage.remaining,
         });
     } catch (error) {

@@ -9,6 +9,8 @@ import {
 } from './embed.js';
 
 export const DEFAULT_RAG_MIN_SCORE = 0.81;
+export const DEFAULT_SMART_SEARCH_MIN_SCORE = 0.81;
+export const DEFAULT_SMART_SEARCH_MAX_GAP = 0.03;
 export const VECTOR_INDEX_NAME = process.env.RAG_VECTOR_INDEX?.trim() || 'vector_index';
 
 export const VECTOR_INDEX_DEFINITION = {
@@ -42,6 +44,30 @@ export const getRagMinScore = () => {
   return parsed;
 };
 
+export const getSmartSearchMinScore = () => {
+  const raw = process.env.SMART_SEARCH_MIN_SCORE;
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    return DEFAULT_SMART_SEARCH_MIN_SCORE;
+  }
+  const parsed = Number.parseFloat(String(raw).trim());
+  if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 1) {
+    return DEFAULT_SMART_SEARCH_MIN_SCORE;
+  }
+  return parsed;
+};
+
+export const getSmartSearchMaxGap = () => {
+  const raw = process.env.SMART_SEARCH_MAX_GAP;
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    return DEFAULT_SMART_SEARCH_MAX_GAP;
+  }
+  const parsed = Number.parseFloat(String(raw).trim());
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
+    return DEFAULT_SMART_SEARCH_MAX_GAP;
+  }
+  return parsed;
+};
+
 const toObjectId = (userId) => {
   if (!userId) {
     throw new Error('Session user ID is required for vector search.');
@@ -58,12 +84,11 @@ const toObjectId = (userId) => {
 /**
  * Runs MongoDB Atlas $vectorSearch over NoteChunk scoped strictly to `userId` and
  * the active `EMBEDDING_MODEL` so vectors from different models are never compared.
- * `minScore` is intentionally null by default so Smart search never hides results;
- * Ask (/api/notes/ask) passes `getRagMinScore()` explicitly.
  */
 export const searchNoteChunksByVector = async ({
   userId,
   query,
+  queryVector: providedVector = null,
   inputType = 'query',
   limit = 5,
   numCandidates = 100,
@@ -71,19 +96,25 @@ export const searchNoteChunksByVector = async ({
   embedFn = defaultEmbed,
 } = {}) => {
   const ownerId = toObjectId(userId);
-  const trimmedQuery = String(query ?? '').trim();
-  if (!trimmedQuery) return [];
+  let queryVector = providedVector;
 
-  if (embedFn === defaultEmbed && !isEmbeddingConfigured()) {
-    const err = new Error('Gemini API key is not configured (GEMINI_API_KEY).');
-    err.statusCode = 503;
-    throw err;
+  if (!Array.isArray(queryVector)) {
+    const trimmedQuery = String(query ?? '').trim();
+    if (!trimmedQuery) return [];
+
+    if (embedFn === defaultEmbed && !isEmbeddingConfigured()) {
+      const err = new Error('Gemini API key is not configured (GEMINI_API_KEY).');
+      err.statusCode = 503;
+      throw err;
+    }
+
+    const [embedded] = await embedFn([trimmedQuery], inputType, {
+      maxRetries: 0,
+      waitForBudget: false,
+    });
+    queryVector = embedded;
   }
 
-  const [queryVector] = await embedFn([trimmedQuery], inputType, {
-    maxRetries: 0,
-    waitForBudget: false,
-  });
   if (!Array.isArray(queryVector) || queryVector.length !== EMBEDDING_DIMENSIONS) {
     const err = new Error('Invalid query embedding returned.');
     err.statusCode = 502;
@@ -130,8 +161,9 @@ export const searchNoteChunksByVector = async ({
 
 /**
  * Semantic note search for GET /api/notes/search?mode=smart.
- * Never applies RAG_MIN_SCORE (that threshold is for Ask only).
- * Combines with existing active + tag + status filters and always enforces session ownership.
+ * Filters weak matches using both `SMART_SEARCH_MIN_SCORE` (default 0.81) and
+ * `SMART_SEARCH_MAX_GAP` (default 0.03 from the top active result), chosen from
+ * evaluation data on `mindvault_rag_dev`.
  */
 export const smartSearchNotes = async ({
   userId,
@@ -139,6 +171,8 @@ export const smartSearchNotes = async ({
   baseFilter = {},
   limit = 20,
   numCandidates = 100,
+  minScore = getSmartSearchMinScore(),
+  maxGap = getSmartSearchMaxGap(),
   embedFn = defaultEmbed,
 } = {}) => {
   const ownerId = toObjectId(userId);
@@ -155,7 +189,7 @@ export const smartSearchNotes = async ({
   });
 
   if (chunkHits.length === 0) {
-    return { notes: [], total: 0, engine: 'vector' };
+    return { notes: [], total: 0, engine: 'vector', minScore, maxGap };
   }
 
   // Dedupe chunks by noteId, keeping each note's highest-scoring chunk
@@ -173,7 +207,7 @@ export const smartSearchNotes = async ({
     .map((id) => new mongoose.Types.ObjectId(id));
 
   if (noteIds.length === 0) {
-    return { notes: [], total: 0, engine: 'vector' };
+    return { notes: [], total: 0, engine: 'vector', minScore, maxGap };
   }
 
   const noteQuery = {
@@ -188,7 +222,7 @@ export const smartSearchNotes = async ({
     .select('title content tags isPinned summary attachments createdAt updatedAt')
     .lean();
 
-  const ranked = matchedNotes
+  const sorted = matchedNotes
     .map((note) => {
       const hit = bestByNoteId.get(String(note._id));
       return {
@@ -196,12 +230,22 @@ export const smartSearchNotes = async ({
         score: hit ? Number(hit.score) : 0,
       };
     })
-    .sort((a, b) => b.score - a.score)
+    .sort((a, b) => b.score - a.score);
+
+  const topScore = sorted[0]?.score ?? 0;
+  const filtered = sorted
+    .filter((note) => {
+      if (typeof minScore === 'number' && note.score < minScore) return false;
+      if (typeof maxGap === 'number' && topScore - note.score > maxGap) return false;
+      return true;
+    })
     .slice(0, limit);
 
   return {
-    notes: ranked,
-    total: ranked.length,
+    notes: filtered,
+    total: filtered.length,
     engine: 'vector',
+    minScore,
+    maxGap,
   };
 };
