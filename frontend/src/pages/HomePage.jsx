@@ -945,7 +945,9 @@ const HomePage = ({ user, setUser }) => {
                       <p className="text-sm sm:text-base text-base-content/60">
                         {hasActiveFilters
                           ? "No notes match the selected filters."
-                          : "No matching thoughts found in your vault."}
+                          : smartSearch && trimmedQuery && searchEngine === "vector"
+                            ? "No close matches"
+                            : "No matching thoughts found in your vault."}
                       </p>
                       {hasActiveFilters && (
                         <button

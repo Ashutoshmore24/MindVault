@@ -53,7 +53,7 @@ export const USAGE_LIMITS = {
     label: 'AI requests',
   },
   rag_ask: {
-    max: 15,
+    max: 25,
     windowMs: DAY_MS,
     cooldownMs: 0,
     label: 'Ask your notes requests',

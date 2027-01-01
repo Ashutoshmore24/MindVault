@@ -10,6 +10,7 @@ import {
 } from './config/elasticsearch.js';
 import { purgeExpiredDeletionAccounts } from './utils/accountCleanup.js';
 import { isEmbeddingConfigured } from './utils/embed.js';
+import { syncPolicyChunks } from './utils/privacyPolicyRag.js';
 import { getRagWorkerConfig, processPendingRagJobs } from './utils/ragSync.js';
 import rateLimiter from './middleware/rateLimiter.js';
 import path from 'path';
@@ -133,6 +134,14 @@ connectDB().then(() => {
   }
 
   if (isEmbeddingConfigured()) {
+    syncPolicyChunks({ waitForBudget: true, maxRetries: 3 })
+      .then((res) => {
+        if (res.embeddedCount > 0) {
+          console.log(`Privacy Policy chunks synced (${res.embeddedCount} section(s) embedded).`);
+        }
+      })
+      .catch((err) => console.warn('Privacy Policy chunk sync skipped:', err.message));
+
     const { workerIntervalMs } = getRagWorkerConfig();
     processPendingRagJobs().catch((err) =>
       console.warn('Initial RAG sync tick skipped:', err.message)

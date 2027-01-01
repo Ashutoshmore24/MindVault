@@ -10,8 +10,12 @@ const { default: NoteChunk } = await import('../src/models/NoteChunk.js');
 const { EMBEDDING_DIMENSIONS, EMBEDDING_MODEL } = await import('../src/utils/embed.js');
 const {
   DEFAULT_RAG_MIN_SCORE,
+  DEFAULT_SMART_SEARCH_MIN_SCORE,
+  DEFAULT_SMART_SEARCH_MAX_GAP,
   VECTOR_INDEX_DEFINITION,
   getRagMinScore,
+  getSmartSearchMinScore,
+  getSmartSearchMaxGap,
   searchNoteChunksByVector,
   smartSearchNotes,
 } = await import('../src/utils/vectorSearch.js');
@@ -51,12 +55,16 @@ const makeChain = (val) => {
 beforeEach(() => {
   delete process.env.ELASTICSEARCH_NODE;
   delete process.env.RAG_MIN_SCORE;
+  delete process.env.SMART_SEARCH_MIN_SCORE;
+  delete process.env.SMART_SEARCH_MAX_GAP;
 });
 
 afterEach(() => {
   mock.restoreAll();
   delete process.env.ELASTICSEARCH_NODE;
   delete process.env.RAG_MIN_SCORE;
+  delete process.env.SMART_SEARCH_MIN_SCORE;
+  delete process.env.SMART_SEARCH_MAX_GAP;
 });
 
 describe('Phase 2 — Vector Search & Smart Search', () => {
@@ -140,7 +148,7 @@ describe('Phase 2 — Vector Search & Smart Search', () => {
 
   it('smartSearchNotes enforces session owner on Note.find even if baseFilter tries to spoof user', async () => {
     mock.method(NoteChunk, 'aggregate', async () => [
-      { user: USER_A, noteId: NOTE_A, chunkIndex: 0, model: EMBEDDING_MODEL, text: 'Chunk A', score: 0.5 },
+      { user: USER_A, noteId: NOTE_A, chunkIndex: 0, model: EMBEDDING_MODEL, text: 'Chunk A', score: 0.87 },
     ]);
     let seenQuery = null;
     mock.method(Note, 'find', (q) => {
@@ -162,6 +170,63 @@ describe('Phase 2 — Vector Search & Smart Search', () => {
     assert.equal(seenQuery.tags, 'ok');
     assert.equal(result.engine, 'vector');
     assert.equal(result.notes.length, 1);
+  });
+
+  it('smartSearchNotes applies minScore (0.81) and maxGap (0.03) from the top active note', async () => {
+    assert.equal(DEFAULT_SMART_SEARCH_MIN_SCORE, 0.81);
+    assert.equal(DEFAULT_SMART_SEARCH_MAX_GAP, 0.03);
+    assert.equal(getSmartSearchMinScore(), 0.81);
+    assert.equal(getSmartSearchMaxGap(), 0.03);
+
+    process.env.SMART_SEARCH_MIN_SCORE = '0.84';
+    process.env.SMART_SEARCH_MAX_GAP = '0.02';
+    assert.equal(getSmartSearchMinScore(), 0.84);
+    assert.equal(getSmartSearchMaxGap(), 0.02);
+    delete process.env.SMART_SEARCH_MIN_SCORE;
+    delete process.env.SMART_SEARCH_MAX_GAP;
+
+    const noteTop = new mongoose.Types.ObjectId('64d000000000000000000301');
+    const noteNear = new mongoose.Types.ObjectId('64d000000000000000000302');
+    const noteFar = new mongoose.Types.ObjectId('64d000000000000000000303');
+    const noteWeak = new mongoose.Types.ObjectId('64d000000000000000000304');
+    const noteStale = new mongoose.Types.ObjectId('64d000000000000000000305');
+
+    mock.method(NoteChunk, 'aggregate', async () => [
+      { user: USER_A, noteId: noteStale, chunkIndex: 0, model: EMBEDDING_MODEL, text: 'Archived', score: 0.99 },
+      { user: USER_A, noteId: noteTop, chunkIndex: 0, model: EMBEDDING_MODEL, text: 'Top', score: 0.88 },
+      { user: USER_A, noteId: noteNear, chunkIndex: 0, model: EMBEDDING_MODEL, text: 'Near', score: 0.855 },
+      { user: USER_A, noteId: noteFar, chunkIndex: 0, model: EMBEDDING_MODEL, text: 'Far', score: 0.84 }, // gap 0.04 > 0.03
+      { user: USER_A, noteId: noteWeak, chunkIndex: 0, model: EMBEDDING_MODEL, text: 'Weak', score: 0.79 }, // < 0.81
+    ]);
+    mock.method(Note, 'find', () =>
+      makeChain([
+        { _id: noteTop, title: 'Top Active', content: '', tags: [] },
+        { _id: noteNear, title: 'Near Active', content: '', tags: [] },
+        { _id: noteFar, title: 'Far Active', content: '', tags: [] },
+        { _id: noteWeak, title: 'Weak Active', content: '', tags: [] },
+      ])
+    );
+
+    const res = await smartSearchNotes({
+      userId: USER_A,
+      query: 'test',
+      embedFn: async () => [vec()],
+    });
+    assert.deepEqual(res.notes.map((n) => n.title), ['Top Active', 'Near Active']);
+
+    // Returns empty array when nothing clears minScore
+    mock.restoreAll();
+    mock.method(NoteChunk, 'aggregate', async () => [
+      { user: USER_A, noteId: noteWeak, chunkIndex: 0, model: EMBEDDING_MODEL, text: 'Weak', score: 0.79 },
+    ]);
+    mock.method(Note, 'find', () => makeChain([{ _id: noteWeak, title: 'Weak', content: '', tags: [] }]));
+    const emptyRes = await smartSearchNotes({
+      userId: USER_A,
+      query: 'unrelated',
+      embedFn: async () => [vec()],
+    });
+    assert.equal(emptyRes.notes.length, 0);
+    assert.equal(emptyRes.engine, 'vector');
   });
 
   it('searchNotes (mode=smart) ignores spoofed query.user/userId and falls back cleanly on embedding/Atlas failure', async () => {

@@ -28,8 +28,8 @@ MindVault is a personal note-taking workspace designed to keep your thoughts org
 - **Download as Markdown or PDF** — Download the last saved version of any note as `.md` (safe filename) or open a clean print view to save as PDF (always light print theme, hidden app chrome, images and code blocks contained within the page).
 - **Voice-to-Note** — Record audio inside the editor and transcribe directly into note content with Gemini (unpaid tier).
 - **AI Writing Tools** — One-click **AI Summaries**, **Fix Grammar** (title + content with Undo), and **Suggest Title**.
-- **Smart Search (RAG Semantic Search)** — Toggle **Smart search** to search notes by meaning using **Gemini Embedding 2** (`gemini-embedding-2`, 512 dims, unpaid tier) and **MongoDB Atlas Vector Search**, scoped strictly to your session user and active embedding model, with automatic fallback to keyword search on error (30/day quota; empty queries never call Gemini).
-- **Ask Your Notes** — Chat-style page (`/ask`) that retrieves your top 5 relevant note sections (filtered at `RAG_MIN_SCORE=0.81`), answers strictly from them via **Gemini** (`store: false`, prompt-injection delimited), deduplicates source note links with matching-section counts, and refuses with zero links when notes don't have the answer (15/day quota; refunded only on service failures).
+- **Smart Search (RAG Semantic Search)** — Toggle **Smart search** to search notes by meaning using **Gemini Embedding 2** (`gemini-embedding-2`, 512 dims, unpaid tier) and **MongoDB Atlas Vector Search**, scoped strictly to your session user and active embedding model. Filters out weak matches using `SMART_SEARCH_MIN_SCORE=0.81` and `SMART_SEARCH_MAX_GAP=0.03` (showing **"No close matches"** when nothing passes), with automatic fallback to keyword search on error (30/day quota; empty queries never call Gemini).
+- **Ask Your Notes** — Chat-style page (`/ask`) that retrieves your top 5 relevant note sections (filtered at `RAG_MIN_SCORE=0.81`), supports follow-ups via an unstored server-enforced ~2,000-token exchange window (rewritten to a standalone question, grounded only in retrieved chunks, with **New chat** reset), answers strictly via **Gemini** (`store: false`, prompt-injection delimited), deduplicates source note links with matching-section counts, clearly reports unindexed/partially indexed vaults, and refuses with zero links when notes don't have the answer (25/day quota; refunded only on service failures).
 - **Typo-Tolerant Search** — Debounced Elasticsearch fuzzy search across titles, tags, and content with automatic MongoDB fallback.
 - **Image Attachments** — Up to 5 images per note (5 MB each, 15 MB total per upload) via Cloudinary.
 - **Authentication & Email Delivery** — Email & password (strict verification required), Google & GitHub OAuth, forgot/reset password, and Brevo transactional emails.
@@ -56,8 +56,8 @@ MindVault is a personal note-taking workspace designed to keep your thoughts org
 ## 🏷️ Version 1.1.0 (RAG)
 
 - **Background RAG Indexing:** `NoteChunk` (512-dim **Gemini Embedding 2** `gemini-embedding-2` vectors, model-scoped so vectors from different models are never compared) + durable `RagSyncJob` queue persisted before save responses return; Markdown chunking (~300–500 tokens with title & tags), SHA-256 content-hash dedupe, stale-write re-read guards, RPM/TPM/daily-RPD safety throttling below free-tier limits, retry worker (keeps `429` jobs `pending`), and `backend/scripts/backfillEmbeddings.js`.
-- **Smart Search:** `GET /api/notes/search?mode=smart` powered by Atlas `$vectorSearch` with session-only `user` + `model` filtering, frontend **Smart search** toggle, per-user daily quota (`30 / 24h`), and keyword fallback.
-- **Ask Your Notes (`/ask`):** `POST /api/notes/ask` retrieving top 5 chunks (`RAG_MIN_SCORE`), strict grounded Gemini answers with prompt-injection defense (`<notes_data>` delimiter), server-mapped integer citations (`citedChunkNumbers` `1`–`5`, invalid/duplicate values ignored, unverified answers suppressed), `15 / 24h` quota (refunded only on service errors), and clean chat UI.
+- **Smart Search:** `GET /api/notes/search?mode=smart` powered by Atlas `$vectorSearch` with session-only `user` + `model` filtering, empirical `minScore=0.81` + `maxGap=0.03` noise filtering (**"No close matches"** empty state), frontend **Smart search** toggle, per-user daily quota (`30 / 24h`), and keyword fallback.
+- **Ask Your Notes (`/ask`):** `POST /api/notes/ask` retrieving top 5 chunks (`RAG_MIN_SCORE`), follow-up question rewriting via a server-enforced unstored ~2,000-token window of complete exchanges (with **New chat**), strict grounded Gemini answers with prompt-injection defense (`<notes_data>` delimiter), server-mapped integer citations (`citedChunkNumbers` `1`–`5`, invalid/duplicate values ignored, unverified answers suppressed), clear unindexed/partially indexed messaging, `25 / 24h` quota (refunded only on service errors), and clean chat UI.
 - **Evaluation Scripts:** `backend/scripts/evalSearch.js` (Atlas `$vectorSearch` vs Elasticsearch vs keyword + two-user isolation + threshold sweep) and `backend/scripts/evalAsk.js` (live Gemini Ask + prompt-injection test note).
 - **Privacy & Config:** Updated `/privacy` for Gemini Embedding 2 on the unpaid tier (plus `rag_provider_quota` daily counter), and `backend/.env.example`.
 
@@ -112,7 +112,7 @@ Per-user quotas use atomic single-document MongoDB buckets (`usage_buckets`, 24h
 | Profile picture uploads | 3 / day | 5 MB max per image |
 | Notes with image attachments | 5 / day | Up to 5 images/note, 5 MB/image, 15 MB total per upload |
 | AI requests (summarize / grammar / title / voice) | 20 / day | Shared across editor AI tools; refunded on error |
-| Ask your notes (`rag_ask`) | 15 / day | Refunded only on embedding/Atlas/Gemini failures (not "no relevant notes") |
+| Ask your notes (`rag_ask`) | 25 / day | 1 quota per question (including follow-up rewrites); refunded only on embedding/Atlas/Gemini failures (not "no relevant notes") |
 | Smart search (`smart_search`) | 30 / day | Empty queries never call Gemini; refunded on fallback error |
 
 ## 🏗️ Project Structure
@@ -209,6 +209,8 @@ Visit `http://localhost:5173`.
 | `GEMINI_MODEL` | Optional Gemini generation model override (defaults to `gemini-3.5-flash-lite`) |
 | `RAG_VECTOR_INDEX` | Atlas Vector Search index name (defaults to `vector_index`) |
 | `RAG_MIN_SCORE` | Minimum Atlas cosine score for Ask your notes (defaults to `0.81`) |
+| `RAG_HISTORY_TOKEN_BUDGET` | Server-enforced token budget for Ask follow-up history window (defaults to `2000`) |
+| `SMART_SEARCH_MIN_SCORE` / `SMART_SEARCH_MAX_GAP` | Smart search relevance filter (defaults `0.81` min score, `0.03` max gap from top result) |
 | `GEMINI_EMBED_MAX_RPM` / `GEMINI_EMBED_MAX_TPM` / `GEMINI_EMBED_MAX_RPD` | Free-tier embedding safety caps (defaults `80` items/min, `24000` est. TPM, `850` items/day) |
 | `GEMINI_EMBED_BATCH_SIZE` / `RAG_WORKER_MAX_RPM` | Backfill & retry-worker throttling (defaults batch `16`, worker `30` items/min) |
 | `BREVO_API_KEY` | Transactional email delivery via Brevo API |
