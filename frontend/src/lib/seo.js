@@ -2,12 +2,12 @@ import { useEffect } from "react";
 
 export const SITE_URL = "https://mindvault-0kwn.onrender.com";
 
-const setMetaTag = (name, content) => {
+const setMetaTag = (attr, key, content) => {
   if (!content) return;
-  let tag = document.querySelector(`meta[name="${name}"]`);
+  let tag = document.querySelector(`meta[${attr}="${key}"]`);
   if (!tag) {
     tag = document.createElement("meta");
-    tag.setAttribute("name", name);
+    tag.setAttribute(attr, key);
     document.head.appendChild(tag);
   }
   tag.setAttribute("content", content);
@@ -31,9 +31,21 @@ export function useDocumentSeo({
   canonical,
 }) {
   useEffect(() => {
-    if (title) document.title = title;
-    if (description) setMetaTag("description", description);
-    if (robots) setMetaTag("robots", robots);
-    if (canonical) setCanonicalLink(canonical);
+    if (title) {
+      document.title = title;
+      setMetaTag("property", "og:title", title);
+      setMetaTag("name", "twitter:title", title);
+    }
+    if (description) {
+      setMetaTag("name", "description", description);
+      setMetaTag("property", "og:description", description);
+      setMetaTag("name", "twitter:description", description);
+    }
+    if (robots) setMetaTag("name", "robots", robots);
+    if (canonical) {
+      setCanonicalLink(canonical);
+      setMetaTag("property", "og:url", canonical);
+      setMetaTag("name", "twitter:url", canonical);
+    }
   }, [title, description, robots, canonical]);
 }
