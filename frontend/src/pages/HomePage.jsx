@@ -1,26 +1,81 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import {
+  ArrowDownIcon,
+  ArrowUpDownIcon,
+  ArrowUpIcon,
+  CheckIcon,
   ChevronDownIcon,
+  FilterIcon,
   ImageIcon,
   LoaderIcon,
   PinIcon,
   PlusIcon,
   SearchIcon,
-  SlidersHorizontalIcon,
   SparklesIcon,
   TagIcon,
   XIcon,
 } from "lucide-react";
 import Navbar from "../components/Navbar";
+import MobileBottomNav from "../components/MobileBottomNav";
 import RateLimitedUI from "../components/RateLimitedUI";
 import NoteCard from "../components/NoteCard";
 import api from "../lib/axios";
+import { stripMarkdown } from "../lib/utils";
 import { useDocumentSeo } from "../lib/seo";
 
 const SEARCH_DEBOUNCE_MS = 300;
 const NOTES_PER_PAGE = 9;
+
+const useColumnCount = () => {
+  const getCols = () => {
+    if (typeof window === "undefined") return 3;
+    if (window.innerWidth >= 1024) return 3;
+    if (window.innerWidth >= 640) return 2;
+    return 1;
+  };
+  const [cols, setCols] = useState(getCols);
+
+  useEffect(() => {
+    const onResize = () => setCols(getCols());
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  return cols;
+};
+
+const estimateCardWeight = (note) => {
+  const hasCover = Boolean(note.attachments?.[0]?.url || note.coverUrl);
+  const textLen = Math.min(220, stripMarkdown(note.content || "").length);
+  const tagWeight = Array.isArray(note.tags) && note.tags.length > 0 ? 0.35 : 0;
+  const summaryWeight = note.summary || note.hasSummary ? 0.25 : 0;
+  return (hasCover ? 2.2 : 1.0) + textLen / 160 + tagWeight + summaryWeight;
+};
+
+const distributeMasonry = (items, colCount) => {
+  const columns = Array.from({ length: colCount }, () => []);
+  const heights = Array(colCount).fill(0);
+
+  for (const item of items) {
+    let shortestIdx = 0;
+    for (let i = 1; i < colCount; i += 1) {
+      if (heights[i] < heights[shortestIdx] - 0.05) {
+        shortestIdx = i;
+      }
+    }
+    columns[shortestIdx].push(item);
+    heights[shortestIdx] += estimateCardWeight(item);
+  }
+  return columns;
+};
+
+const SORT_OPTIONS = [
+  { key: "created", label: "Newest", direction: "desc" },
+  { key: "updated", label: "Updated", direction: "desc" },
+  { key: "title", label: "Title (A–Z)", direction: "asc" },
+];
 
 const sortNotes = (list, sortBy = "created") =>
   [...list].sort((a, b) => {
@@ -93,19 +148,57 @@ const HomePage = ({ user, setUser }) => {
   const rawSort = searchParams.get("sort");
   const sortBy = rawSort === "updated" || rawSort === "title" ? rawSort : "created";
   const hasExplicitSort = rawSort === "updated" || rawSort === "title";
-  const activeFilterCount =
-    Number(isSummarizedFilter) +
-    Number(isPinnedFilter) +
-    Number(isImagesFilter) +
-    Number(Boolean(activeTag));
+  const statusFilterCount =
+    Number(isSummarizedFilter) + Number(isPinnedFilter) + Number(isImagesFilter);
+  const activeFilterCount = statusFilterCount + Number(Boolean(activeTag));
   const hasActiveFilters = activeFilterCount > 0;
 
-  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [openMenu, setOpenMenu] = useState(null); // null | "sort" | "tags" | "filter"
   const [availableTags, setAvailableTags] = useState([]);
+  const toolbarRef = useRef(null);
+  const scrollContainerRef = useRef(null);
+  const searchInputRef = useRef(null);
   const lastSearchKeyRef = useRef("");
+  const colCount = useColumnCount();
+  const isMobile = colCount === 1;
+
+  const focusSearchInput = useCallback(() => {
+    scrollContainerRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+    setTimeout(() => {
+      searchInputRef.current?.focus();
+    }, 120);
+  }, []);
+
+  useEffect(() => {
+    if (searchParams.get("focus") === "search") {
+      focusSearchInput();
+      const next = new URLSearchParams(searchParams);
+      next.delete("focus");
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams, focusSearchInput]);
 
   const trimmedQuery = searchQuery.trim();
   const firstName = (user?.name || "").trim().split(/\s+/)[0];
+  const currentSort = SORT_OPTIONS.find((opt) => opt.key === sortBy) || SORT_OPTIONS[0];
+
+  useEffect(() => {
+    if (!openMenu) return undefined;
+    const handlePointerDown = (e) => {
+      if (toolbarRef.current && !toolbarRef.current.contains(e.target)) {
+        setOpenMenu(null);
+      }
+    };
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape") setOpenMenu(null);
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [openMenu]);
 
   const fetchAvailableTags = useCallback(async () => {
     try {
@@ -388,10 +481,8 @@ const HomePage = ({ user, setUser }) => {
       hasMore: prev.page < nextTotalPages,
     }));
 
-    // Keep tag counts accurate after archive/trash
     fetchAvailableTags();
 
-    // If user removed the last note on a page > 1, reload page 1 cleanly
     if (!trimmedQuery && remainingLocalCount === 0 && pagination.page > 1) {
       fetchNotesPage({
         targetPage: 1,
@@ -431,6 +522,7 @@ const HomePage = ({ user, setUser }) => {
     if (activeTag && !(Array.isArray(note.tags) && note.tags.includes(activeTag))) return false;
     return true;
   });
+
   // Preserve relevance order for Smart search and Atlas Search unless user explicitly chose a sort
   const rawSearchNotes =
     (searchEngine === "vector" || searchEngine === "atlas-search") && !hasExplicitSort
@@ -439,13 +531,11 @@ const HomePage = ({ user, setUser }) => {
   const displayedSearchNotes = rawSearchNotes.slice(0, searchVisibleCount);
   const searchHasMore = rawSearchNotes.length > searchVisibleCount;
 
-  const pinnedNotes =
-    trimmedQuery || hasActiveFilters ? [] : notes.filter((note) => note.isPinned);
-  const unpinnedNotes = trimmedQuery
-    ? displayedSearchNotes
-    : hasActiveFilters
-      ? notes
-      : notes.filter((note) => !note.isPinned);
+  const visibleNotes = trimmedQuery ? displayedSearchNotes : notes;
+  const masonryColumns = useMemo(
+    () => distributeMasonry(visibleNotes, colCount),
+    [visibleNotes, colCount]
+  );
 
   const isWaitingForSearch = Boolean(trimmedQuery && (searching || searchResults === null));
   const hasMoreToLoad = trimmedQuery ? searchHasMore : pagination.hasMore;
@@ -468,14 +558,6 @@ const HomePage = ({ user, setUser }) => {
     setSearchParams(next);
   };
 
-  const clearSummarizedFilter = () => {
-    setLoading(true);
-    const next = new URLSearchParams(searchParams);
-    next.delete("filter");
-    next.delete("summarized");
-    setSearchParams(next);
-  };
-
   const clearBooleanFilter = (key) => {
     setLoading(true);
     const next = new URLSearchParams(searchParams);
@@ -483,14 +565,11 @@ const HomePage = ({ user, setUser }) => {
     setSearchParams(next);
   };
 
-  const clearAllFilters = () => {
+  const clearSummarizedFilter = () => {
     setLoading(true);
     const next = new URLSearchParams(searchParams);
     next.delete("filter");
     next.delete("summarized");
-    next.delete("pinned");
-    next.delete("images");
-    next.delete("tag");
     setSearchParams(next);
   };
 
@@ -505,6 +584,7 @@ const HomePage = ({ user, setUser }) => {
       next.set("tag", normalized);
     }
     setSearchParams(next);
+    setOpenMenu(null);
   };
 
   const clearTagFilter = () => {
@@ -512,6 +592,19 @@ const HomePage = ({ user, setUser }) => {
     const next = new URLSearchParams(searchParams);
     next.delete("tag");
     setSearchParams(next);
+    setOpenMenu(null);
+  };
+
+  const clearAllFilters = () => {
+    setLoading(true);
+    const next = new URLSearchParams(searchParams);
+    next.delete("filter");
+    next.delete("summarized");
+    next.delete("pinned");
+    next.delete("images");
+    next.delete("tag");
+    setSearchParams(next);
+    setOpenMenu(null);
   };
 
   const handleSortChange = (nextSort) => {
@@ -523,6 +616,7 @@ const HomePage = ({ user, setUser }) => {
       next.set("sort", nextSort);
     }
     setSearchParams(next);
+    setOpenMenu(null);
   };
 
   const handleToggleSmartSearch = () => {
@@ -551,325 +645,504 @@ const HomePage = ({ user, setUser }) => {
             ? "Local filter"
             : null;
 
+  const badgeText = loading
+    ? "Syncing..."
+    : trimmedQuery && !isWaitingForSearch
+      ? `${rawSearchNotes.length} ${rawSearchNotes.length === 1 ? "match" : "matches"}`
+      : hasActiveFilters
+        ? `${pagination.total} matching`
+        : `${pagination.total} ${pagination.total === 1 ? "note" : "notes"}`;
+
+  const renderCard = (note) => (
+    <NoteCard
+      key={note._id}
+      note={note}
+      setNotes={handleSetNotes}
+      onTogglePin={handleTogglePin}
+      onArchiveNote={handleDeleteNote}
+      onDeleteNote={handleDeleteNote}
+      onTagClick={handleTagClick}
+      activeTag={activeTag}
+    />
+  );
+
   return (
     <div className="flex flex-col h-[100dvh] overflow-hidden">
       <Navbar user={user} setUser={setUser} />
 
-      <div className="flex-grow w-full overflow-y-auto no-scrollbar">
-        <div className="w-full max-w-6xl px-3 py-6 mx-auto space-y-6 sm:px-6 sm:py-8">
+      <div
+        ref={scrollContainerRef}
+        className="flex-grow w-full overflow-y-auto no-scrollbar"
+      >
+        <div className="w-full max-w-6xl px-4 pt-5 pb-24 mx-auto space-y-4 sm:space-y-5 sm:px-6 sm:py-8">
           {isRateLimited && <RateLimitedUI />}
 
-          {/* Workspace Header + Search */}
-          <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between mv-fade-up">
-            <div>
-              <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl text-base-content">
-                {firstName ? `${firstName}'s Vault` : "Your Vault"}
-              </h1>
-              <div className="flex flex-wrap items-center gap-2 mt-1">
-                <p className="text-sm text-base-content/60">
-                  {loading
-                    ? "Syncing your notes..."
-                    : hasActiveFilters
-                      ? `${pagination.total} matching ${
-                          pagination.total === 1 ? "note" : "notes"
-                        }`
-                      : `${pagination.total} ${pagination.total === 1 ? "note" : "notes"}${
-                          pagination.pinnedCount > 0
-                            ? ` · ${pagination.pinnedCount} pinned`
-                            : ""
-                        }`}
-                </p>
-                {isPinnedFilter && (
-                  <button
-                    type="button"
-                    onClick={() => clearBooleanFilter("pinned")}
-                    aria-label="Clear pinned filter"
-                    className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium transition-colors border rounded-full border-amber-500/30 bg-amber-500/10 text-amber-500 hover:bg-amber-500/20"
-                  >
-                    <PinIcon className="w-3 h-3 fill-current" />
-                    Pinned
-                    <XIcon className="w-3 h-3 ml-0.5" />
-                  </button>
-                )}
-                {isSummarizedFilter && (
-                  <button
-                    type="button"
-                    onClick={clearSummarizedFilter}
-                    aria-label="Clear summarized filter"
-                    className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium transition-colors border rounded-full border-emerald-500/30 bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20"
-                  >
-                    <SparklesIcon className="w-3 h-3" />
-                    Summarized
-                    <XIcon className="w-3 h-3 ml-0.5" />
-                  </button>
-                )}
-                {isImagesFilter && (
-                  <button
-                    type="button"
-                    onClick={() => clearBooleanFilter("images")}
-                    aria-label="Clear images filter"
-                    className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium transition-colors border rounded-full border-sky-500/30 bg-sky-500/10 text-sky-500 hover:bg-sky-500/20"
-                  >
-                    <ImageIcon className="w-3 h-3" />
-                    With images
-                    <XIcon className="w-3 h-3 ml-0.5" />
-                  </button>
-                )}
-                {activeTag && (
-                  <button
-                    type="button"
-                    onClick={clearTagFilter}
-                    aria-label={`Clear tag filter ${activeTag}`}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium transition-colors border rounded-full border-emerald-500/30 bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20"
-                  >
-                    <TagIcon className="w-3 h-3" />
-                    #{activeTag}
-                    <XIcon className="w-3 h-3 ml-0.5" />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div className="w-full md:max-w-xl">
-              <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-                <div className="relative flex-1 min-w-[200px]">
-                  <SearchIcon className="absolute w-4 h-4 -translate-y-1/2 pointer-events-none left-3.5 top-1/2 text-base-content/45" />
-                  <input
-                    type="text"
-                    placeholder={
-                      smartSearch
-                        ? "Search by meaning (Smart search)..."
-                        : "Search notes (typo-tolerant)..."
-                    }
-                    aria-label="Search notes"
-                    value={searchQuery}
-                    onChange={(e) => {
-                      const nextValue = e.target.value;
-                      setSearchQuery(nextValue);
-                      if (!nextValue.trim()) {
-                        setSearchResults(null);
-                        setSearchVisibleCount(NOTES_PER_PAGE);
-                        setSearchEngine(null);
-                        setSearchFallback(false);
-                        setSearching(false);
-                      }
-                    }}
-                    className="w-full h-11 pl-10 pr-10 text-base transition-all border shadow-sm sm:text-sm rounded-2xl bg-base-100/80 backdrop-blur-md border-base-content/10 text-base-content placeholder:text-base-content/45 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 focus:border-emerald-500/50"
-                  />
-
-                  <div className="absolute flex items-center gap-1 -translate-y-1/2 right-2.5 top-1/2">
-                    {searching && (
-                      <LoaderIcon className="w-4 h-4 text-emerald-500 animate-spin" />
-                    )}
-                    {searchQuery && (
-                      <button
-                        type="button"
-                        onClick={handleClearSearch}
-                        aria-label="Clear search"
-                        className="flex items-center justify-center w-6 h-6 transition-colors rounded-full text-base-content/55 hover:bg-base-200 hover:text-base-content"
-                      >
-                        <XIcon className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleToggleSmartSearch}
-                  aria-pressed={smartSearch}
-                  title="Search by meaning using vector embeddings (falls back to keyword search on error)"
-                  className={`inline-flex items-center justify-center flex-shrink-0 gap-1.5 h-11 px-3 text-sm font-medium transition-colors border shadow-sm rounded-2xl backdrop-blur-md mv-btn-press ${
-                    smartSearch
-                      ? "border-violet-500/50 bg-violet-500/15 text-violet-400"
-                      : "border-base-content/10 bg-base-100/80 text-base-content/75 hover:text-base-content hover:border-base-content/25"
-                  }`}
-                >
-                  <SparklesIcon className="w-4 h-4" />
-                  <span className="hidden lg:inline">Smart search</span>
-                  <span className="lg:hidden">Smart</span>
-                </button>
-
-                <select
-                  aria-label="Sort notes"
-                  value={sortBy}
-                  onChange={(e) => handleSortChange(e.target.value)}
-                  className="flex-shrink-0 h-11 px-3 text-sm font-medium transition-colors border shadow-sm cursor-pointer rounded-2xl bg-base-100/80 backdrop-blur-md border-base-content/10 text-base-content/85 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 focus:border-emerald-500/50"
-                >
-                  <option value="created">Newest</option>
-                  <option value="updated">Updated</option>
-                  <option value="title">Title (A–Z)</option>
-                </select>
-
-                <button
-                  type="button"
-                  onClick={() => setFiltersOpen((prev) => !prev)}
-                  aria-expanded={filtersOpen}
-                  aria-controls="vault-filter-panel"
-                  className={`inline-flex items-center justify-center flex-shrink-0 gap-1.5 h-11 px-3.5 text-sm font-medium transition-colors border shadow-sm rounded-2xl backdrop-blur-md mv-btn-press ${
-                    filtersOpen || hasActiveFilters
-                      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-500"
-                      : "border-base-content/10 bg-base-100/80 text-base-content/75 hover:text-base-content hover:border-base-content/25"
-                  }`}
-                >
-                  <SlidersHorizontalIcon className="w-4 h-4" />
-                  <span className="hidden sm:inline">Filter</span>
-                  {activeFilterCount > 0 && (
-                    <span className="inline-flex items-center justify-center min-w-[1.2rem] h-5 px-1 text-[11px] font-bold rounded-full bg-emerald-500 text-slate-950">
-                      {activeFilterCount}
-                    </span>
-                  )}
-                </button>
-              </div>
-
-              {trimmedQuery && !isWaitingForSearch && !isRateLimited && (
-                <div className="flex flex-wrap items-center justify-between gap-2 px-1 mt-2 text-xs text-base-content/60 mv-slide-down">
-                  <span>
-                    {rawSearchNotes.length}{" "}
-                    {rawSearchNotes.length === 1 ? "result" : "results"} for &ldquo;{trimmedQuery}
-                    &rdquo;
-                  </span>
-                  {engineLabel && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-medium bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
-                      <SparklesIcon className="w-3 h-3" />
-                      {engineLabel}
-                    </span>
-                  )}
-                </div>
-              )}
-            </div>
+          {/* Vault Title + Count Badge */}
+          <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-3 mv-fade-up">
+            <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl text-base-content">
+              {firstName ? `${firstName}'s Vault` : "Your Vault"}
+            </h1>
+            <span className="inline-flex items-center px-3 py-0.5 sm:py-1 text-xs font-medium rounded-full border border-emerald-500/25 bg-emerald-500/10 text-emerald-500 sm:border-base-content/15 sm:bg-base-content/10 sm:text-base-content/80">
+              {badgeText}
+              {!loading && !trimmedQuery && !hasActiveFilters && pagination.pinnedCount > 0
+                ? ` · ${pagination.pinnedCount} pinned`
+                : ""}
+            </span>
           </div>
 
-          {/* Collapsible Filter Panel */}
-          {filtersOpen && (
-            <section
-              id="vault-filter-panel"
-              aria-label="Filter notes"
-              className="p-4 space-y-4 border shadow-sm rounded-2xl bg-base-100/80 backdrop-blur-md border-base-content/10 mv-slide-down"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="mr-1 text-xs font-semibold tracking-wider uppercase text-base-content/55">
-                    Status
-                  </span>
+          {/* Unified Search + Controls Toolbar */}
+          <div ref={toolbarRef} className="relative z-20 space-y-2.5 mv-fade-up">
+            <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
+              {/* Search Bar with Integrated Smart AI Search Pill */}
+              <div className="relative flex-1 min-w-0">
+                <SearchIcon className="absolute w-4 h-4 -translate-y-1/2 pointer-events-none left-3.5 top-1/2 text-base-content/45" />
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  placeholder={
+                    smartSearch
+                      ? "Search by meaning..."
+                      : isMobile
+                        ? "Search notes..."
+                        : "Search notes (typo-tolerant)..."
+                  }
+                  aria-label="Search notes"
+                  value={searchQuery}
+                  onChange={(e) => {
+                    const nextValue = e.target.value;
+                    setSearchQuery(nextValue);
+                    if (!nextValue.trim()) {
+                      setSearchResults(null);
+                      setSearchVisibleCount(NOTES_PER_PAGE);
+                      setSearchEngine(null);
+                      setSearchFallback(false);
+                      setSearching(false);
+                    }
+                  }}
+                  className="w-full h-11 pl-10 pr-24 sm:pr-44 text-base sm:text-sm transition-all border shadow-sm rounded-full sm:rounded-xl mv-vault-control text-base-content placeholder:text-base-content/45 focus:outline-none focus:ring-2 focus:ring-violet-500/45 focus:border-violet-500/50"
+                />
+
+                <div className="absolute flex items-center gap-1.5 -translate-y-1/2 right-1.5 top-1/2">
+                  {searching && (
+                    <LoaderIcon className="w-4 h-4 text-violet-400 animate-spin" />
+                  )}
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={handleClearSearch}
+                      aria-label="Clear search"
+                      className="flex items-center justify-center w-6 h-6 transition-colors rounded-full text-base-content/55 hover:bg-base-content/10 hover:text-base-content"
+                    >
+                      <XIcon className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() => toggleBooleanFilter("pinned")}
-                    aria-pressed={isPinnedFilter}
-                    className={`inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium transition-colors border rounded-full mv-btn-press ${
-                      isPinnedFilter
-                        ? "border-amber-500 bg-amber-500 text-slate-950"
-                        : "border-base-content/15 bg-base-200/60 text-base-content/80 hover:border-amber-500/40 hover:text-amber-500"
+                    onClick={handleToggleSmartSearch}
+                    aria-pressed={smartSearch}
+                    title="Search by meaning using Gemini Embedding 2 (falls back to Atlas Search on error)"
+                    className={`inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 text-xs font-semibold rounded-full sm:rounded-lg whitespace-nowrap mv-btn-press ${
+                      smartSearch ? "mv-smart-pill-active" : "mv-smart-pill"
                     }`}
                   >
-                    <PinIcon className="w-3.5 h-3.5" />
-                    Pinned
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => toggleBooleanFilter("summarized")}
-                    aria-pressed={isSummarizedFilter}
-                    className={`inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium transition-colors border rounded-full mv-btn-press ${
-                      isSummarizedFilter
-                        ? "border-emerald-500 bg-emerald-500 text-slate-950"
-                        : "border-base-content/15 bg-base-200/60 text-base-content/80 hover:border-emerald-500/40 hover:text-emerald-500"
-                    }`}
-                  >
-                    <SparklesIcon className="w-3.5 h-3.5" />
-                    Summarized
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => toggleBooleanFilter("images")}
-                    aria-pressed={isImagesFilter}
-                    className={`inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium transition-colors border rounded-full mv-btn-press ${
-                      isImagesFilter
-                        ? "border-sky-500 bg-sky-500 text-slate-950"
-                        : "border-base-content/15 bg-base-200/60 text-base-content/80 hover:border-sky-500/40 hover:text-sky-500"
-                    }`}
-                  >
-                    <ImageIcon className="w-3.5 h-3.5" />
-                    With images
+                    <SparklesIcon className={`w-3.5 h-3.5 ${smartSearch ? "text-white" : "text-emerald-400 sm:text-violet-500"}`} />
+                    <span className="hidden sm:inline">Smart AI Search</span>
+                    <span className="sm:hidden">Smart</span>
                   </button>
                 </div>
-
-                {hasActiveFilters && (
-                  <button
-                    type="button"
-                    onClick={clearAllFilters}
-                    className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-medium transition-colors rounded-lg text-base-content/65 hover:text-base-content hover:bg-base-200"
-                  >
-                    <XIcon className="w-3.5 h-3.5" />
-                    Clear all
-                  </button>
-                )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-base-content/10">
-                <span className="mr-1 text-xs font-semibold tracking-wider uppercase text-base-content/55">
-                  Tags
-                </span>
-                {availableTags.length > 0 ? (
-                  availableTags.map(({ tag, count }) => {
-                    const isSelected = activeTag === tag;
-                    return (
+              {/* Control Pills Row */}
+              <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap">
+                {/* Sort Pill Dropdown */}
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setOpenMenu((m) => (m === "sort" ? null : "sort"))}
+                    aria-expanded={openMenu === "sort"}
+                    aria-haspopup="menu"
+                    className="inline-flex items-center gap-1.5 h-9 sm:h-11 px-3 text-xs sm:text-sm font-medium transition-colors border shadow-sm rounded-full sm:rounded-xl mv-vault-control text-base-content/85 hover:text-base-content hover:!border-base-content/30 whitespace-nowrap mv-btn-press"
+                  >
+                    <ArrowUpDownIcon className="w-3.5 h-3.5 text-base-content/55" />
+                    <span className="text-base-content/55">Sort:</span>
+                    <span>{currentSort.key === "title" ? "Title" : currentSort.label}</span>
+                    {currentSort.direction === "asc" ? (
+                      <ArrowUpIcon className="w-3.5 h-3.5 text-base-content/55" />
+                    ) : (
+                      <ArrowDownIcon className="w-3.5 h-3.5 text-base-content/55" />
+                    )}
+                  </button>
+
+                  {openMenu === "sort" && (
+                    <div
+                      role="menu"
+                      aria-label="Sort notes"
+                      className="absolute left-0 lg:left-auto lg:right-0 mt-2 w-44 p-1.5 rounded-xl border shadow-2xl mv-vault-popover mv-slide-down z-30"
+                    >
+                      {SORT_OPTIONS.map((opt) => {
+                        const selected = sortBy === opt.key;
+                        return (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={selected}
+                            onClick={() => handleSortChange(opt.key)}
+                            className={`flex items-center justify-between w-full px-3 py-2 text-sm rounded-lg transition-colors ${
+                              selected
+                                ? "bg-violet-500/15 text-violet-400 font-medium"
+                                : "text-base-content/80 hover:bg-base-content/10 hover:text-base-content"
+                            }`}
+                          >
+                            <span>{opt.label}</span>
+                            {selected && <CheckIcon className="w-4 h-4" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Tags Pill Dropdown (desktop/tablet only; combined inside Filters on mobile) */}
+                <div className="relative hidden sm:block">
+                  <button
+                    type="button"
+                    onClick={() => setOpenMenu((m) => (m === "tags" ? null : "tags"))}
+                    aria-expanded={openMenu === "tags"}
+                    aria-haspopup="menu"
+                    className={`inline-flex items-center gap-1.5 h-11 px-3 text-xs sm:text-sm font-medium transition-colors border shadow-sm rounded-xl mv-vault-control whitespace-nowrap mv-btn-press ${
+                      activeTag
+                        ? "!border-violet-500/50 text-violet-400"
+                        : "text-base-content/85 hover:text-base-content hover:!border-base-content/30"
+                    }`}
+                  >
+                    <TagIcon className="w-3.5 h-3.5 opacity-70" />
+                    <span className="text-base-content/55">Tags:</span>
+                    <span className="max-w-[96px] truncate">
+                      {activeTag ? `#${activeTag}` : "All"}
+                    </span>
+                  </button>
+
+                  {openMenu === "tags" && (
+                    <div
+                      role="menu"
+                      aria-label="Filter by tag"
+                      className="absolute left-0 lg:left-auto lg:right-0 mt-2 w-56 max-h-72 overflow-y-auto p-1.5 rounded-xl border shadow-2xl mv-vault-popover mv-slide-down z-30"
+                    >
                       <button
-                        key={tag}
                         type="button"
-                        onClick={() => handleTagClick(tag)}
-                        aria-pressed={isSelected}
-                        className={`inline-flex items-center gap-1.5 h-7 px-2.5 text-xs font-medium transition-colors border rounded-full mv-btn-press ${
-                          isSelected
-                            ? "border-emerald-500 bg-emerald-500 text-slate-950"
-                            : "border-base-content/15 bg-base-200/60 text-base-content/80 hover:border-emerald-500/40 hover:text-emerald-500"
+                        role="menuitemradio"
+                        aria-checked={!activeTag}
+                        onClick={clearTagFilter}
+                        className={`flex items-center justify-between w-full px-3 py-2 text-sm rounded-lg transition-colors ${
+                          !activeTag
+                            ? "bg-violet-500/15 text-violet-400 font-medium"
+                            : "text-base-content/80 hover:bg-base-content/10 hover:text-base-content"
                         }`}
                       >
-                        <span>#{tag}</span>
-                        <span
-                          className={`text-[10px] ${
-                            isSelected ? "text-slate-950/75" : "text-base-content/45"
+                        <span>All tags</span>
+                        {!activeTag && <CheckIcon className="w-4 h-4" />}
+                      </button>
+
+                      {availableTags.length > 0 ? (
+                        <div className="pt-1 mt-1 border-t border-base-content/10 space-y-0.5">
+                          {availableTags.map(({ tag, count }) => {
+                            const selected = activeTag === tag;
+                            return (
+                              <button
+                                key={tag}
+                                type="button"
+                                role="menuitemradio"
+                                aria-checked={selected}
+                                onClick={() => handleTagClick(tag)}
+                                className={`flex items-center justify-between w-full px-3 py-1.5 text-sm rounded-lg transition-colors ${
+                                  selected
+                                    ? "bg-violet-500/15 text-violet-400 font-medium"
+                                    : "text-base-content/80 hover:bg-base-content/10 hover:text-base-content"
+                                }`}
+                              >
+                                <span className="truncate">#{tag}</span>
+                                <span className="ml-2 text-xs text-base-content/45">{count}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="px-3 py-2.5 text-xs text-base-content/50 border-t border-base-content/10 mt-1">
+                          No tags yet.
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Filter Pill Dropdown (combined Status + Tags on mobile) */}
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setOpenMenu((m) => (m === "filter" ? null : "filter"))}
+                    aria-expanded={openMenu === "filter"}
+                    aria-haspopup="menu"
+                    className={`inline-flex items-center gap-1.5 h-9 sm:h-11 px-3 text-xs sm:text-sm font-medium transition-colors border shadow-sm rounded-full sm:rounded-xl mv-vault-control whitespace-nowrap mv-btn-press ${
+                      (isMobile ? activeFilterCount : statusFilterCount) > 0 || openMenu === "filter"
+                        ? "!border-emerald-500/45 text-emerald-500"
+                        : "text-base-content/85 hover:text-base-content hover:!border-base-content/30"
+                    }`}
+                  >
+                    <FilterIcon className="w-3.5 h-3.5 opacity-80" />
+                    <span className="sm:hidden">
+                      {activeFilterCount > 0 ? `Filters (${activeFilterCount})` : "Filters"}
+                    </span>
+                    <span className="hidden sm:inline">Filter</span>
+                    {statusFilterCount > 0 && (
+                      <span className="hidden sm:inline-flex items-center justify-center min-w-[1.15rem] h-[18px] px-1 text-[10px] font-bold rounded-full bg-emerald-500 text-slate-950">
+                        {statusFilterCount}
+                      </span>
+                    )}
+                  </button>
+
+                  {openMenu === "filter" && (
+                    <div
+                      role="menu"
+                      aria-label="Status and tag filters"
+                      className="absolute right-0 mt-2 w-56 max-h-[70vh] overflow-y-auto p-1.5 rounded-xl border shadow-2xl mv-vault-popover mv-slide-down z-30 space-y-0.5"
+                    >
+                      <button
+                        type="button"
+                        role="menuitemcheckbox"
+                        aria-checked={isPinnedFilter}
+                        onClick={() => toggleBooleanFilter("pinned")}
+                        className={`flex items-center justify-between w-full px-3 py-2 text-sm rounded-lg transition-colors ${
+                          isPinnedFilter
+                            ? "bg-amber-500/15 text-amber-400 font-medium"
+                            : "text-base-content/80 hover:bg-base-content/10 hover:text-base-content"
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <PinIcon className="w-3.5 h-3.5" />
+                          Pinned
+                        </span>
+                        {isPinnedFilter && <CheckIcon className="w-4 h-4" />}
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitemcheckbox"
+                        aria-checked={isSummarizedFilter}
+                        onClick={() => toggleBooleanFilter("summarized")}
+                        className={`flex items-center justify-between w-full px-3 py-2 text-sm rounded-lg transition-colors ${
+                          isSummarizedFilter
+                            ? "bg-emerald-500/15 text-emerald-400 font-medium"
+                            : "text-base-content/80 hover:bg-base-content/10 hover:text-base-content"
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <SparklesIcon className="w-3.5 h-3.5" />
+                          Summarized
+                        </span>
+                        {isSummarizedFilter && <CheckIcon className="w-4 h-4" />}
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitemcheckbox"
+                        aria-checked={isImagesFilter}
+                        onClick={() => toggleBooleanFilter("images")}
+                        className={`flex items-center justify-between w-full px-3 py-2 text-sm rounded-lg transition-colors ${
+                          isImagesFilter
+                            ? "bg-sky-500/15 text-sky-400 font-medium"
+                            : "text-base-content/80 hover:bg-base-content/10 hover:text-base-content"
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <ImageIcon className="w-3.5 h-3.5" />
+                          With images
+                        </span>
+                        {isImagesFilter && <CheckIcon className="w-4 h-4" />}
+                      </button>
+
+                      {/* Mobile-only Tags section inside combined Filters menu */}
+                      <div className="pt-1.5 mt-1.5 border-t border-base-content/10 sm:hidden">
+                        <p className="px-3 pb-1 text-[11px] font-semibold tracking-wider uppercase text-base-content/45">
+                          Tags
+                        </p>
+                        <button
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={!activeTag}
+                          onClick={clearTagFilter}
+                          className={`flex items-center justify-between w-full px-3 py-1.5 text-sm rounded-lg transition-colors ${
+                            !activeTag
+                              ? "bg-violet-500/15 text-violet-400 font-medium"
+                              : "text-base-content/80 hover:bg-base-content/10 hover:text-base-content"
                           }`}
                         >
-                          {count}
-                        </span>
-                      </button>
-                    );
-                  })
-                ) : (
-                  <span className="text-xs text-base-content/50">
-                    No tags yet. Add tags when creating or editing a note.
+                          <span>All tags</span>
+                          {!activeTag && <CheckIcon className="w-4 h-4" />}
+                        </button>
+                        {availableTags.length > 0 ? (
+                          <div className="mt-0.5 space-y-0.5">
+                            {availableTags.map(({ tag, count }) => {
+                              const selected = activeTag === tag;
+                              return (
+                                <button
+                                  key={tag}
+                                  type="button"
+                                  role="menuitemradio"
+                                  aria-checked={selected}
+                                  onClick={() => handleTagClick(tag)}
+                                  className={`flex items-center justify-between w-full px-3 py-1.5 text-sm rounded-lg transition-colors ${
+                                    selected
+                                      ? "bg-violet-500/15 text-violet-400 font-medium"
+                                      : "text-base-content/80 hover:bg-base-content/10 hover:text-base-content"
+                                  }`}
+                                >
+                                  <span className="truncate">#{tag}</span>
+                                  <span className="ml-2 text-xs text-base-content/45">{count}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <p className="px-3 py-1.5 text-xs text-base-content/50">No tags yet.</p>
+                        )}
+                      </div>
+
+                      {hasActiveFilters && (
+                        <div className="pt-1 mt-1 border-t border-base-content/10">
+                          <button
+                            type="button"
+                            onClick={clearAllFilters}
+                            className="flex items-center justify-center w-full gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg text-base-content/65 hover:text-base-content hover:bg-base-content/10"
+                          >
+                            <XIcon className="w-3.5 h-3.5" />
+                            Clear all filters
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Active Filter Chips / Search Engine Status (hidden when idle) */}
+            {(hasActiveFilters || (trimmedQuery && !isWaitingForSearch && !isRateLimited)) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 pt-0.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {trimmedQuery && !isWaitingForSearch && !isRateLimited && (
+                    <span className="text-xs text-base-content/60 mr-1">
+                      {rawSearchNotes.length}{" "}
+                      {rawSearchNotes.length === 1 ? "result" : "results"} for &ldquo;{trimmedQuery}
+                      &rdquo;
+                    </span>
+                  )}
+                  {isPinnedFilter && (
+                    <button
+                      type="button"
+                      onClick={() => clearBooleanFilter("pinned")}
+                      aria-label="Clear pinned filter"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium transition-colors border rounded-full border-amber-500/30 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20"
+                    >
+                      <PinIcon className="w-3 h-3 fill-current" />
+                      Pinned
+                      <XIcon className="w-3 h-3 ml-0.5" />
+                    </button>
+                  )}
+                  {isSummarizedFilter && (
+                    <button
+                      type="button"
+                      onClick={clearSummarizedFilter}
+                      aria-label="Clear summarized filter"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium transition-colors border rounded-full border-emerald-500/30 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20"
+                    >
+                      <SparklesIcon className="w-3 h-3" />
+                      Summarized
+                      <XIcon className="w-3 h-3 ml-0.5" />
+                    </button>
+                  )}
+                  {isImagesFilter && (
+                    <button
+                      type="button"
+                      onClick={() => clearBooleanFilter("images")}
+                      aria-label="Clear images filter"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium transition-colors border rounded-full border-sky-500/30 bg-sky-500/10 text-sky-400 hover:bg-sky-500/20"
+                    >
+                      <ImageIcon className="w-3 h-3" />
+                      With images
+                      <XIcon className="w-3 h-3 ml-0.5" />
+                    </button>
+                  )}
+                  {activeTag && (
+                    <button
+                      type="button"
+                      onClick={clearTagFilter}
+                      aria-label={`Clear tag filter ${activeTag}`}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium transition-colors border rounded-full border-violet-500/35 bg-violet-500/15 text-violet-500 hover:bg-violet-500/25"
+                    >
+                      <TagIcon className="w-3 h-3" />
+                      #{activeTag}
+                      <XIcon className="w-3 h-3 ml-0.5" />
+                    </button>
+                  )}
+                  {hasActiveFilters && (
+                    <button
+                      type="button"
+                      onClick={clearAllFilters}
+                      className="px-2 py-0.5 text-xs font-medium text-base-content/55 hover:text-base-content"
+                    >
+                      Clear all
+                    </button>
+                  )}
+                </div>
+
+                {trimmedQuery && !isWaitingForSearch && !isRateLimited && engineLabel && (
+                  <span
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium border ${
+                      searchEngine === "vector"
+                        ? "bg-violet-500/15 text-violet-500 border-violet-500/30"
+                        : "bg-emerald-500/10 text-emerald-500 border-emerald-500/25"
+                    }`}
+                  >
+                    <SparklesIcon className="w-3 h-3" />
+                    {engineLabel}
                   </span>
                 )}
               </div>
-            </section>
-          )}
+            )}
+          </div>
 
-          {/* Content States */}
+          {/* Loading Skeletons */}
           {(loading || (isWaitingForSearch && !isRateLimited)) && (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 sm:gap-5">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 items-start">
               {[0, 1, 2, 3, 4, 5].map((i) => (
                 <div
                   key={i}
-                  className="p-5 space-y-3 border rounded-2xl border-base-content/10 bg-base-100/50 animate-pulse"
+                  className="p-5 space-y-3 border rounded-2xl mv-vault-surface animate-pulse"
                 >
+                  {i === 0 && <div className="w-full h-36 mb-3 rounded-xl bg-base-content/10" />}
                   <div className="w-2/3 h-5 rounded-md bg-base-content/10" />
                   <div className="w-full h-3 rounded bg-base-content/10" />
                   <div className="w-5/6 h-3 rounded bg-base-content/10" />
-                  <div className="w-1/3 h-3 mt-4 rounded bg-base-content/10" />
+                  <div className="flex gap-1.5 pt-2">
+                    <div className="w-14 h-5 rounded-full bg-base-content/10" />
+                    <div className="w-16 h-5 rounded-full bg-base-content/10" />
+                  </div>
                 </div>
               ))}
             </div>
           )}
 
+          {/* Empty Vault State */}
           {!loading &&
             !isWaitingForSearch &&
             !isRateLimited &&
             !trimmedQuery &&
             !hasActiveFilters &&
             pagination.total === 0 && (
-              <div className="flex flex-col items-center px-6 py-16 text-center border border-dashed rounded-2xl border-base-content/15 bg-base-100/50 backdrop-blur-sm mv-scale-in">
-                <div className="flex items-center justify-center w-12 h-12 mb-4 border rounded-2xl bg-emerald-500/10 border-emerald-500/25 mv-float">
-                  <SparklesIcon className="w-5 h-5 text-emerald-500" />
+              <div className="flex flex-col items-center px-6 py-16 text-center border border-dashed rounded-2xl border-base-content/15 mv-vault-surface mv-scale-in">
+                <div className="flex items-center justify-center w-12 h-12 mb-4 border rounded-2xl bg-violet-500/15 border-violet-500/30 mv-float">
+                  <SparklesIcon className="w-5 h-5 text-violet-400" />
                 </div>
                 <p className="text-lg font-semibold text-base-content">Your vault is empty</p>
                 <p className="max-w-sm mt-1 text-sm text-base-content/60">
@@ -885,93 +1158,54 @@ const HomePage = ({ user, setUser }) => {
               </div>
             )}
 
+          {/* Unified Masonry / Card Grid */}
           {!loading &&
             !isWaitingForSearch &&
             !isRateLimited &&
-            !trimmedQuery &&
-            pinnedNotes.length > 0 && (
-              <section className="space-y-3">
-                <h2 className="flex items-center gap-1.5 text-xs font-semibold tracking-wider uppercase text-base-content/55">
-                  <PinIcon className="w-3.5 h-3.5 text-amber-500 fill-current" />
-                  Pinned ({pinnedNotes.length}
-                  {pagination.pinnedCount > pinnedNotes.length
-                    ? ` of ${pagination.pinnedCount}`
-                    : ""}
-                  )
-                </h2>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 sm:gap-5 mv-stagger">
-                  {pinnedNotes.map((note) => (
-                    <NoteCard
-                      key={note._id}
-                      note={note}
-                      setNotes={handleSetNotes}
-                      onTogglePin={handleTogglePin}
-                      onArchiveNote={handleDeleteNote}
-                      onDeleteNote={handleDeleteNote}
-                      onTagClick={handleTagClick}
-                      activeTag={activeTag}
-                    />
-                  ))}
-                </div>
-              </section>
-            )}
-
-          {!loading &&
-            !isWaitingForSearch &&
-            !isRateLimited &&
-            (trimmedQuery || hasActiveFilters || unpinnedNotes.length > 0) && (
-              <section className="space-y-3">
-                {!trimmedQuery && !hasActiveFilters && pinnedNotes.length > 0 && (
-                  <h2 className="text-xs font-semibold tracking-wider uppercase text-base-content/55">
-                    Other Notes ({unpinnedNotes.length})
-                  </h2>
+            (trimmedQuery || hasActiveFilters || visibleNotes.length > 0) && (
+              <>
+                {visibleNotes.length === 0 ? (
+                  <div className="px-4 text-center border border-dashed py-14 border-base-content/15 mv-vault-surface rounded-2xl">
+                    <p className="text-sm sm:text-base text-base-content/60">
+                      {hasActiveFilters
+                        ? "No notes match the selected filters."
+                        : smartSearch && trimmedQuery && searchEngine === "vector"
+                          ? "No close matches"
+                          : "No matching thoughts found in your vault."}
+                    </p>
+                    {hasActiveFilters && (
+                      <button
+                        type="button"
+                        onClick={clearAllFilters}
+                        className="mt-3 btn btn-sm btn-outline border-violet-500/40 text-violet-400 hover:bg-violet-500/10"
+                      >
+                        Clear filters
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div
+                    className="grid gap-4 items-start"
+                    style={{ gridTemplateColumns: `repeat(${colCount}, minmax(0, 1fr))` }}
+                  >
+                    {masonryColumns.map((column, colIdx) => (
+                      <div key={colIdx} className="flex flex-col gap-4 min-w-0 mv-stagger">
+                        {column.map((note) => renderCard(note))}
+                      </div>
+                    ))}
+                  </div>
                 )}
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 sm:gap-5 mv-stagger">
-                  {unpinnedNotes.length > 0 ? (
-                    unpinnedNotes.map((note) => (
-                      <NoteCard
-                        key={note._id}
-                        note={note}
-                        setNotes={handleSetNotes}
-                        onTogglePin={handleTogglePin}
-                        onArchiveNote={handleDeleteNote}
-                        onDeleteNote={handleDeleteNote}
-                        onTagClick={handleTagClick}
-                        activeTag={activeTag}
-                      />
-                    ))
-                  ) : (
-                    <div className="px-4 text-center border border-dashed py-14 col-span-full border-base-content/15 bg-base-100/50 rounded-2xl">
-                      <p className="text-sm sm:text-base text-base-content/60">
-                        {hasActiveFilters
-                          ? "No notes match the selected filters."
-                          : smartSearch && trimmedQuery && searchEngine === "vector"
-                            ? "No close matches"
-                            : "No matching thoughts found in your vault."}
-                      </p>
-                      {hasActiveFilters && (
-                        <button
-                          type="button"
-                          onClick={clearAllFilters}
-                          className="mt-3 btn btn-sm btn-outline border-emerald-500/35 text-emerald-500 hover:bg-emerald-500/10"
-                        >
-                          Clear filters
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </section>
+              </>
             )}
 
-          {/* Minimal Load More Button */}
+          {/* Load More */}
           {!loading && !isWaitingForSearch && !isRateLimited && hasMoreToLoad && (
-            <div className="flex justify-center pt-2 pb-10">
+            <div className="flex justify-center pt-2 pb-4 sm:pb-10">
               <button
                 type="button"
                 onClick={handleLoadMore}
                 disabled={loadingMore}
-                className="group inline-flex items-center justify-center gap-2 h-11 px-6 text-sm font-semibold transition-colors border rounded-2xl border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500 hover:text-slate-950 text-emerald-500 disabled:opacity-60 mv-btn-press"
+                className="group inline-flex items-center justify-center gap-2 h-11 px-6 text-sm font-semibold transition-colors border rounded-xl mv-vault-control hover:!border-violet-500/50 hover:text-violet-400 disabled:opacity-60 mv-btn-press"
               >
                 {loadingMore ? (
                   <LoaderIcon className="w-4 h-4 animate-spin" />
@@ -984,6 +1218,8 @@ const HomePage = ({ user, setUser }) => {
           )}
         </div>
       </div>
+
+      <MobileBottomNav onSearchClick={focusSearchInput} />
     </div>
   );
 };

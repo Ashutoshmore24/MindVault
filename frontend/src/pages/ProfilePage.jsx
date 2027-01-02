@@ -5,11 +5,13 @@ import {
   AlertTriangleIcon,
   ArchiveIcon,
   ArrowLeftIcon,
-  ArrowRightIcon,
   BadgeCheckIcon,
   CalendarIcon,
   CameraIcon,
-  ChevronDownIcon,
+  CheckIcon,
+  ChevronRightIcon,
+  ClockIcon,
+  CopyIcon,
   DownloadIcon,
   FileTextIcon,
   KeyRoundIcon,
@@ -29,10 +31,11 @@ import {
   XIcon,
 } from "lucide-react";
 import Navbar from "../components/Navbar";
+import MobileBottomNav from "../components/MobileBottomNav";
 import api from "../lib/axios";
 import { clearUserDrafts } from "../lib/drafts";
 import { useTheme } from "../lib/themeContext";
-import { formatDate, stripMarkdown } from "../lib/utils";
+import { formatDate } from "../lib/utils";
 import { useDocumentSeo } from "../lib/seo";
 import { SITE_INFO } from "../data/privacyContent";
 
@@ -56,8 +59,8 @@ const ALLOWED_IMAGE_TYPES = new Set([
 ]);
 
 const PROVIDER_LABELS = {
-  google: "Google",
-  github: "GitHub",
+  google: "Google Connected",
+  github: "GitHub Connected",
   local: "Email & Password",
 };
 
@@ -74,10 +77,11 @@ export default function ProfilePage({ user, setUser }) {
   const [notesError, setNotesError] = useState(null);
   const [failedAvatarSrc, setFailedAvatarSrc] = useState(null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [copiedId, setCopiedId] = useState(false);
 
   // UI toggles
   const [isEditingProfile, setIsEditingProfile] = useState(false);
-  const [showAdditionalSettings, setShowAdditionalSettings] = useState(false);
+  const [showAccountDanger, setShowAccountDanger] = useState(false);
 
   // Edit profile / privacy state
   const [displayNameInput, setDisplayNameInput] = useState(user?.name || "");
@@ -93,6 +97,7 @@ export default function ProfilePage({ user, setUser }) {
 
   const { theme, toggleTheme } = useTheme();
   const fileInputRef = useRef(null);
+  const dangerSectionRef = useRef(null);
   const navigate = useNavigate();
 
   const email = getFirstValue(user?.email);
@@ -151,6 +156,25 @@ export default function ProfilePage({ user, setUser }) {
     const nextTheme = theme === "dark" ? "light" : "dark";
     toggleTheme();
     toast.success(`Switched to ${nextTheme} mode`, { id: "theme-switch" });
+  };
+
+  const handleCopyId = async () => {
+    if (!user?.id) return;
+    try {
+      await navigator.clipboard.writeText(user.id);
+      setCopiedId(true);
+      toast.success("Account ID copied", { id: "copy-id" });
+      setTimeout(() => setCopiedId(false), 1800);
+    } catch {
+      toast.error("Could not copy ID");
+    }
+  };
+
+  const handleOpenSettings = () => {
+    setShowAccountDanger(true);
+    setTimeout(() => {
+      dangerSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 80);
   };
 
   const handleAvatarChange = async (event) => {
@@ -294,22 +318,33 @@ export default function ProfilePage({ user, setUser }) {
     }
   };
 
+  const activeBreakdown =
+    archivedCount > 0 || trashCount > 0
+      ? [
+          `${notes.length} active`,
+          archivedCount > 0 ? `${archivedCount} archived` : null,
+          trashCount > 0 ? `${trashCount} in Bin` : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : "All active";
+
   return (
     <div className="flex flex-col h-[100dvh] overflow-hidden">
       <Navbar user={user} setUser={setUser} />
 
-      <main className="flex-grow w-full pb-12 overflow-y-auto no-scrollbar">
-        <div className="w-full max-w-4xl px-3 py-5 mx-auto space-y-5 sm:px-6 sm:py-8 sm:space-y-6">
-          {/* Top Action Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <Link to="/" className="gap-2 btn btn-ghost btn-sm md:btn-md">
+      <main className="flex-grow w-full overflow-y-auto no-scrollbar">
+        <div className="w-full max-w-3xl px-4 pt-5 pb-24 mx-auto space-y-6 sm:px-6 sm:py-8 sm:pb-12">
+          {/* Desktop Top Bar */}
+          <div className="items-center justify-between hidden gap-2 sm:flex">
+            <Link to="/" className="gap-2 btn btn-ghost btn-sm">
               <ArrowLeftIcon className="w-4 h-4" />
               Back to Notes
             </Link>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2">
               <Link
                 to="/archive"
-                className="inline-flex items-center gap-2 h-9 px-3.5 text-sm font-medium transition-colors border rounded-xl border-base-content/15 bg-base-100/75 hover:bg-base-200 text-base-content"
+                className="inline-flex items-center gap-1.5 h-9 px-3 text-sm font-medium transition-colors border rounded-xl mv-vault-control text-base-content hover:!border-base-content/30"
               >
                 <ArchiveIcon className="w-4 h-4 text-indigo-400" />
                 Archive
@@ -321,7 +356,7 @@ export default function ProfilePage({ user, setUser }) {
               </Link>
               <Link
                 to="/trash"
-                className="inline-flex items-center gap-2 h-9 px-3.5 text-sm font-medium transition-colors border rounded-xl border-base-content/15 bg-base-100/75 hover:bg-base-200 text-base-content"
+                className="inline-flex items-center gap-1.5 h-9 px-3 text-sm font-medium transition-colors border rounded-xl mv-vault-control text-base-content hover:!border-base-content/30"
               >
                 <Trash2Icon className="w-4 h-4 text-error" />
                 Recycle Bin
@@ -334,526 +369,595 @@ export default function ProfilePage({ user, setUser }) {
             </div>
           </div>
 
-          {/* Profile Identity Card */}
-          <section className="border shadow-sm card rounded-2xl bg-base-100/80 backdrop-blur-md border-base-content/10">
-            <div className="p-5 sm:p-7 card-body">
-              <div className="flex flex-col items-center gap-5 sm:flex-row sm:items-start">
-                <div className="relative">
-                  <div className="avatar">
-                    {showAvatar ? (
-                      <div className="w-24 h-24 rounded-full ring-2 ring-emerald-500/50 ring-offset-base-100 ring-offset-2">
-                        <img
-                          src={avatar}
-                          alt={displayName}
-                          referrerPolicy="no-referrer"
-                          onError={() => setFailedAvatarSrc(avatar)}
-                        />
-                      </div>
-                    ) : (
-                      <div className="flex items-center justify-center w-24 h-24 text-2xl font-bold rounded-full bg-emerald-500/15 text-emerald-500 ring-2 ring-emerald-500/50 ring-offset-base-100 ring-offset-2">
-                        {getInitials(displayName)}
-                      </div>
-                    )}
-                  </div>
-
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp,image/gif"
-                    className="hidden"
-                    onChange={handleAvatarChange}
-                  />
-
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={uploadingAvatar}
-                    aria-label="Change profile picture"
-                    title="Change profile picture"
-                    className="absolute bottom-0 right-0 flex items-center justify-center w-8 h-8 transition-colors rounded-full shadow-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 disabled:opacity-60"
-                  >
-                    {uploadingAvatar ? (
-                      <LoaderIcon className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <CameraIcon className="w-4 h-4" />
-                    )}
-                  </button>
+          {/* Centered Profile Identity Hero Card */}
+          <section className="p-6 border shadow-sm sm:p-8 rounded-3xl mv-profile-hero mv-fade-up">
+            <div className="flex flex-col items-center text-center">
+              {/* Avatar with Emerald Glow Ring + Camera Button */}
+              <div className="relative">
+                <div className="w-24 h-24 overflow-hidden rounded-full sm:w-28 sm:h-28 ring-2 ring-emerald-400 shadow-[0_0_26px_rgba(16,185,129,0.28)] bg-emerald-500/15 flex items-center justify-center">
+                  {showAvatar ? (
+                    <img
+                      src={avatar}
+                      alt={displayName}
+                      referrerPolicy="no-referrer"
+                      onError={() => setFailedAvatarSrc(avatar)}
+                      className="object-cover w-full h-full"
+                    />
+                  ) : (
+                    <span className="text-3xl font-extrabold text-emerald-400">
+                      {getInitials(displayName)}
+                    </span>
+                  )}
                 </div>
 
-                <div className="flex-1 min-w-0 space-y-3 text-center sm:text-left">
-                  <div className="flex flex-col items-center gap-2 sm:flex-row sm:flex-wrap sm:justify-between">
-                    <div className="flex flex-col items-center gap-2 sm:flex-row sm:flex-wrap">
-                      <h1 className="text-2xl font-bold tracking-tight md:text-3xl text-base-content">
-                        {displayName}
-                      </h1>
-                      {connectedProviders.map((provider) => (
-                        <span
-                          key={provider}
-                          className="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-medium border rounded-full border-emerald-500/30 bg-emerald-500/10 text-emerald-500"
-                        >
-                          <ShieldCheckIcon className="w-3.5 h-3.5" />
-                          {PROVIDER_LABELS[provider] || provider}
-                        </span>
-                      ))}
-                    </div>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  className="hidden"
+                  onChange={handleAvatarChange}
+                />
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDisplayNameInput(user?.name || "");
-                        setIsEditingProfile((prev) => !prev);
-                      }}
-                      className="inline-flex items-center gap-1.5 h-9 px-3.5 text-sm font-medium transition-colors border rounded-xl border-base-content/15 bg-base-200/60 hover:bg-base-200 text-base-content"
-                    >
-                      {isEditingProfile ? (
-                        <>
-                          <XIcon className="w-4 h-4" />
-                          Close
-                        </>
-                      ) : (
-                        <>
-                          <PencilIcon className="w-4 h-4" />
-                          Edit Profile
-                        </>
-                      )}
-                    </button>
-                  </div>
-
-                  <div className="flex flex-col gap-2 text-sm text-base-content/70">
-                    <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
-                      <MailIcon className="w-4 h-4 text-emerald-500" />
-                      <span className="truncate">{email || "No email provided"}</span>
-                      {user?.isEmailVerified && email && (
-                        <span
-                          className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold border rounded-full border-emerald-500/30 bg-emerald-500/10 text-emerald-500"
-                          title="Email address verified"
-                        >
-                          <BadgeCheckIcon className="w-3.5 h-3.5" />
-                          Verified
-                        </span>
-                      )}
-                    </div>
-
-                    {user?.id && (
-                      <div className="flex items-center justify-center gap-2 sm:justify-start">
-                        <UserIcon className="w-4 h-4 text-emerald-500" />
-                        <span className="font-mono text-xs break-all text-base-content/55">
-                          ID: {user.id}
-                        </span>
-                      </div>
-                    )}
-
-                    {memberSince && (
-                      <div className="flex items-center justify-center gap-2 sm:justify-start">
-                        <CalendarIcon className="w-4 h-4 text-emerald-500" />
-                        <span>Member since {memberSince}</span>
-                      </div>
-                    )}
-                  </div>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={uploadingAvatar}
+                  aria-label="Change profile picture"
+                  title="Change profile picture"
+                  className="absolute flex items-center justify-center transition-transform rounded-full shadow-md bottom-0.5 right-0.5 w-9 h-9 bg-emerald-400 hover:bg-emerald-300 text-slate-950 disabled:opacity-60 mv-btn-press"
+                >
+                  {uploadingAvatar ? (
+                    <LoaderIcon className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <CameraIcon className="w-4 h-4" />
+                  )}
+                </button>
               </div>
 
-              {/* Collapsible Edit Profile Form */}
-              {isEditingProfile && (
-                <div className="pt-5 mt-5 space-y-5 border-t border-base-content/10 mv-slide-down">
-                  <form onSubmit={handleSaveName} className="space-y-2">
-                    <label className="text-sm font-medium text-base-content">Display Name</label>
-                    <div className="flex flex-col gap-2 sm:flex-row">
-                      <input
-                        type="text"
-                        value={displayNameInput}
-                        onChange={(e) => setDisplayNameInput(e.target.value)}
-                        placeholder="Your display name"
-                        className="flex-1 input input-bordered input-sm md:input-md"
-                      />
-                      <button
-                        type="submit"
-                        disabled={savingName}
-                        className="gap-1.5 h-9 md:h-11 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm inline-flex items-center justify-center transition-colors disabled:opacity-60"
-                      >
-                        {savingName ? (
-                          <LoaderIcon className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <SaveIcon className="w-4 h-4" />
-                        )}
-                        Save Name
-                      </button>
-                    </div>
-                  </form>
+              {/* Name & Provider Pills */}
+              <h1 className="mt-4 text-2xl font-extrabold tracking-tight sm:text-3xl text-base-content">
+                {displayName}
+              </h1>
 
-                  <div className="my-0 divider" />
-
-                  <form onSubmit={handleSavePassword} className="space-y-3">
-                    <div className="flex items-center gap-2">
-                      <KeyRoundIcon className="w-4 h-4 text-emerald-500" />
-                      <p className="text-sm font-medium text-base-content">
-                        {hasPassword ? "Change Password" : "Set Account Password"}
-                      </p>
-                    </div>
-                    {!hasPassword && (
-                      <p className="text-xs text-base-content/60">
-                        Add a password so you can also sign in using your email address.
-                      </p>
-                    )}
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      {hasPassword && (
-                        <input
-                          type="password"
-                          value={currentPassword}
-                          onChange={(e) => setCurrentPassword(e.target.value)}
-                          placeholder="Current password"
-                          autoComplete="current-password"
-                          className="input input-bordered input-sm md:input-md"
-                          required
-                        />
-                      )}
-                      <input
-                        type="password"
-                        value={newPassword}
-                        onChange={(e) => setNewPassword(e.target.value)}
-                        placeholder="New password (min 8 chars)"
-                        autoComplete="new-password"
-                        className="input input-bordered input-sm md:input-md"
-                        required
-                      />
-                    </div>
-                    <button
-                      type="submit"
-                      disabled={savingPassword}
-                      className="gap-1.5 btn btn-outline btn-sm md:btn-md"
+              {connectedProviders.length > 0 && (
+                <div className="flex flex-wrap items-center justify-center gap-1.5 mt-2">
+                  {connectedProviders.map((provider) => (
+                    <span
+                      key={provider}
+                      className="inline-flex items-center gap-1.5 px-3 py-0.5 text-xs font-medium border rounded-full border-emerald-500/35 bg-emerald-500/10 text-emerald-500"
                     >
-                      {savingPassword ? (
-                        <LoaderIcon className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <KeyRoundIcon className="w-4 h-4" />
-                      )}
-                      {hasPassword ? "Update Password" : "Set Password"}
-                    </button>
-                  </form>
+                      <ShieldCheckIcon className="w-3.5 h-3.5" />
+                      {PROVIDER_LABELS[provider] || provider}
+                    </span>
+                  ))}
                 </div>
               )}
+
+              {/* Edit Profile + Settings Gear Row */}
+              <div className="flex items-center justify-center gap-2 mt-4">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDisplayNameInput(user?.name || "");
+                    setIsEditingProfile((prev) => !prev);
+                  }}
+                  className="inline-flex items-center gap-2 h-10 px-4 text-sm font-medium transition-colors border rounded-xl mv-vault-control text-base-content hover:!border-base-content/30 mv-btn-press"
+                >
+                  {isEditingProfile ? (
+                    <>
+                      <XIcon className="w-4 h-4" />
+                      Close
+                    </>
+                  ) : (
+                    <>
+                      <PencilIcon className="w-4 h-4" />
+                      Edit Profile
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleOpenSettings}
+                  aria-label="Account and deletion settings"
+                  title="Account & Deletion Settings"
+                  className="flex items-center justify-center w-10 h-10 transition-colors border rounded-xl mv-vault-control text-base-content/80 hover:text-base-content hover:!border-base-content/30 mv-btn-press"
+                >
+                  <SettingsIcon className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Account Metadata List */}
+              <div className="w-full max-w-md pt-5 mt-5 space-y-2.5 text-left text-sm border-t border-base-content/10 text-base-content/75">
+                <div className="flex flex-wrap items-center gap-2">
+                  <MailIcon className="flex-shrink-0 w-4 h-4 text-emerald-400" />
+                  <span className="truncate">{email || "No email provided"}</span>
+                  {user?.isEmailVerified && email && (
+                    <span
+                      className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold border rounded-full border-emerald-500/35 bg-emerald-500/10 text-emerald-500"
+                      title="Email address verified"
+                    >
+                      <BadgeCheckIcon className="w-3.5 h-3.5" />
+                      Verified
+                    </span>
+                  )}
+                </div>
+
+                {user?.id && (
+                  <div className="flex items-center gap-2 min-w-0">
+                    <UserIcon className="flex-shrink-0 w-4 h-4 text-emerald-400" />
+                    <span className="font-mono text-xs truncate text-base-content/60">
+                      ID: {user.id}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleCopyId}
+                      aria-label="Copy account ID"
+                      title="Copy ID"
+                      className="flex-shrink-0 p-1 transition-colors rounded-md text-base-content/50 hover:text-emerald-400 hover:bg-base-content/10"
+                    >
+                      {copiedId ? (
+                        <CheckIcon className="w-3.5 h-3.5 text-emerald-400" />
+                      ) : (
+                        <CopyIcon className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
+                )}
+
+                {memberSince && (
+                  <div className="flex items-center gap-2">
+                    <CalendarIcon className="flex-shrink-0 w-4 h-4 text-emerald-400" />
+                    <span>Member since {memberSince}</span>
+                  </div>
+                )}
+              </div>
             </div>
+
+            {/* Collapsible Edit Profile Form */}
+            {isEditingProfile && (
+              <div className="pt-5 mt-5 space-y-5 border-t border-base-content/10 mv-slide-down">
+                <form onSubmit={handleSaveName} className="space-y-2">
+                  <label className="text-sm font-medium text-base-content">Display Name</label>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <input
+                      type="text"
+                      value={displayNameInput}
+                      onChange={(e) => setDisplayNameInput(e.target.value)}
+                      placeholder="Your display name"
+                      className="flex-1 input input-bordered input-sm sm:input-md"
+                    />
+                    <button
+                      type="submit"
+                      disabled={savingName}
+                      className="gap-1.5 h-10 sm:h-12 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm inline-flex items-center justify-center transition-colors disabled:opacity-60"
+                    >
+                      {savingName ? (
+                        <LoaderIcon className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <SaveIcon className="w-4 h-4" />
+                      )}
+                      Save Name
+                    </button>
+                  </div>
+                </form>
+
+                <div className="my-0 divider" />
+
+                <form onSubmit={handleSavePassword} className="space-y-3">
+                  <div className="flex items-center gap-2">
+                    <KeyRoundIcon className="w-4 h-4 text-emerald-400" />
+                    <p className="text-sm font-medium text-base-content">
+                      {hasPassword ? "Change Password" : "Set Account Password"}
+                    </p>
+                  </div>
+                  {!hasPassword && (
+                    <p className="text-xs text-base-content/60">
+                      Add a password so you can also sign in using your email address.
+                    </p>
+                  )}
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {hasPassword && (
+                      <input
+                        type="password"
+                        value={currentPassword}
+                        onChange={(e) => setCurrentPassword(e.target.value)}
+                        placeholder="Current password"
+                        autoComplete="current-password"
+                        className="input input-bordered input-sm sm:input-md"
+                        required
+                      />
+                    )}
+                    <input
+                      type="password"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="New password (min 8 chars)"
+                      autoComplete="new-password"
+                      className="input input-bordered input-sm sm:input-md"
+                      required
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={savingPassword}
+                    className="gap-1.5 btn btn-outline btn-sm sm:btn-md"
+                  >
+                    {savingPassword ? (
+                      <LoaderIcon className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <KeyRoundIcon className="w-4 h-4" />
+                    )}
+                    {hasPassword ? "Update Password" : "Set Password"}
+                  </button>
+                </form>
+              </div>
+            )}
           </section>
 
-          {/* Vault Overview — strictly 3 focused items */}
-          <section className="space-y-3">
-            <h2 className="text-lg font-semibold text-base-content">Vault Overview</h2>
+          {/* Vault Overview — 3 Compact Cards */}
+          <section className="space-y-3 mv-fade-up">
+            <h2 className="text-base font-bold tracking-tight sm:text-lg text-base-content">
+              Vault Overview
+            </h2>
 
             {notesLoading ? (
-              <div className="flex items-center justify-center py-10 border rounded-2xl bg-base-100/80 border-base-content/10">
-                <LoaderIcon className="w-6 h-6 text-emerald-500 animate-spin" />
+              <div className="flex items-center justify-center py-8 border rounded-2xl mv-vault-surface">
+                <LoaderIcon className="w-5 h-5 text-emerald-500 animate-spin" />
               </div>
             ) : notesError ? (
-              <div className="border alert bg-base-100/80 border-warning/40 text-base-content rounded-2xl">
+              <div className="border alert mv-vault-surface !border-warning/40 text-base-content rounded-2xl">
                 <span className="text-sm">{notesError}</span>
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-3 mv-stagger">
-                {/* 1. Total Notes Created */}
-                <div className="p-5 border shadow-sm rounded-2xl bg-base-100/80 backdrop-blur-md border-base-content/10 mv-card-hover">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm font-medium text-base-content/65">
-                      Total Notes Created
+              <div className="grid grid-cols-3 gap-2.5 sm:gap-4 mv-stagger">
+                {/* 1. Total Notes */}
+                <div className="flex flex-col justify-between min-w-0 p-3 border shadow-sm sm:p-5 rounded-2xl mv-vault-surface mv-card-hover">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[11px] font-medium truncate sm:text-sm text-base-content/65">
+                      Total Notes
                     </span>
-                    <span className="flex items-center justify-center w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-500">
-                      <FileTextIcon className="w-4 h-4" />
-                    </span>
+                    <FileTextIcon className="flex-shrink-0 w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400" />
                   </div>
-                  <p className="mt-3 text-3xl font-extrabold tracking-tight text-base-content">
+                  <p className="mt-2 text-2xl font-extrabold tracking-tight sm:text-3xl text-base-content">
                     {overview.totalCreated}
                   </p>
-                  <p className="mt-1 text-xs text-base-content/55">
-                    {archivedCount > 0 || trashCount > 0
-                      ? [
-                          `${notes.length} active`,
-                          archivedCount > 0 ? `${archivedCount} archived` : null,
-                          trashCount > 0 ? `${trashCount} in Bin` : null,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")
-                      : "All notes active in your vault"}
+                  <p className="mt-1 text-[10px] leading-tight sm:text-xs text-base-content/55 truncate">
+                    {activeBreakdown}
                   </p>
                 </div>
 
-                {/* 2. View Summarized Notes */}
+                {/* 2. Summarized Notes */}
                 <Link
                   to="/?filter=summarized"
-                  className="flex flex-col justify-between p-5 border shadow-sm group rounded-2xl bg-base-100/80 backdrop-blur-md border-base-content/10 hover:border-emerald-500/40 mv-card-hover"
+                  className="flex flex-col justify-between min-w-0 p-3 border shadow-sm sm:p-5 group rounded-2xl mv-vault-surface hover:!border-emerald-500/45 mv-card-hover"
                 >
-                  <div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-medium text-base-content/65">
-                        Summarized Notes
-                      </span>
-                      <span className="flex items-center justify-center w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-500">
-                        <SparklesIcon className="w-4 h-4" />
-                      </span>
-                    </div>
-                    <p className="mt-3 text-3xl font-extrabold tracking-tight text-base-content">
-                      {overview.summarizedCount}
-                    </p>
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[11px] font-medium truncate sm:text-sm text-base-content/65">
+                      <span className="sm:hidden">Summarized</span>
+                      <span className="hidden sm:inline">Summarized Notes</span>
+                    </span>
+                    <SparklesIcon className="flex-shrink-0 w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400" />
                   </div>
-                  <span className="inline-flex items-center gap-1 mt-3 text-xs font-semibold text-emerald-500 group-hover:underline">
-                    View Summarized Notes
-                    <ArrowRightIcon className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
-                  </span>
+                  <p className="mt-2 text-2xl font-extrabold tracking-tight sm:text-3xl text-base-content">
+                    {overview.summarizedCount}
+                  </p>
+                  <p className="mt-1 text-[10px] leading-tight sm:text-xs text-emerald-500/90 group-hover:underline truncate">
+                    AI Summaries
+                  </p>
                 </Link>
 
-                {/* 3. Last Modified Note */}
+                {/* 3. Last Modified */}
                 {overview.lastModifiedNote ? (
                   <Link
                     to={`/notes/${overview.lastModifiedNote._id}`}
-                    className="flex flex-col justify-between min-w-0 p-5 border shadow-sm group rounded-2xl bg-base-100/80 backdrop-blur-md border-base-content/10 hover:border-emerald-500/40 mv-card-hover"
+                    className="flex flex-col justify-between min-w-0 p-3 border shadow-sm sm:p-5 group rounded-2xl mv-vault-surface hover:!border-emerald-500/45 mv-card-hover"
                   >
-                    <div className="min-w-0">
-                      <span className="text-xs font-semibold tracking-wider uppercase text-base-content/50">
-                        Last Modified Note
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[11px] font-medium truncate sm:text-sm text-base-content/65">
+                        Last Modified
                       </span>
-                      <p className="mt-2 text-base font-semibold truncate text-base-content group-hover:text-emerald-500">
-                        {overview.lastModifiedNote.title || "Untitled Note"}
-                      </p>
-                      <p className="mt-1 text-xs leading-relaxed break-words text-base-content/60 line-clamp-2">
-                        {stripMarkdown(overview.lastModifiedNote.content) || "No description available."}
-                      </p>
+                      <ClockIcon className="flex-shrink-0 w-3.5 h-3.5 sm:w-4 sm:h-4 text-base-content/50" />
                     </div>
-                    <span className="mt-3 text-[11px] font-medium text-base-content/45">
-                      Updated{" "}
+                    <p className="mt-2 text-sm font-bold truncate sm:text-base text-base-content group-hover:text-emerald-400">
+                      {overview.lastModifiedNote.title || "Untitled Note"}
+                    </p>
+                    <p className="mt-1 text-[10px] leading-tight sm:text-xs text-base-content/50 truncate">
                       {formatDate(
                         new Date(
                           overview.lastModifiedNote.updatedAt ||
                             overview.lastModifiedNote.createdAt
                         )
                       )}
-                    </span>
+                    </p>
                   </Link>
                 ) : (
-                  <div className="flex flex-col justify-between p-5 border border-dashed rounded-2xl bg-base-100/50 border-base-content/15">
-                    <div>
-                      <span className="text-xs font-semibold tracking-wider uppercase text-base-content/50">
-                        Last Modified Note
+                  <Link
+                    to="/create"
+                    className="flex flex-col justify-between min-w-0 p-3 border border-dashed sm:p-5 rounded-2xl mv-vault-surface border-base-content/15"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[11px] font-medium truncate sm:text-sm text-base-content/65">
+                        Last Modified
                       </span>
-                      <p className="mt-2 text-sm text-base-content/60">
-                        No notes created yet.
-                      </p>
+                      <ClockIcon className="flex-shrink-0 w-3.5 h-3.5 sm:w-4 sm:h-4 text-base-content/45" />
                     </div>
-                    <Link
-                      to="/create"
-                      className="inline-flex items-center gap-1 mt-3 text-xs font-semibold text-emerald-500 hover:underline"
-                    >
-                      Create your first note
-                      <ArrowRightIcon className="w-3.5 h-3.5" />
-                    </Link>
-                  </div>
+                    <p className="mt-2 text-xs font-medium text-base-content/60 sm:text-sm">
+                      No notes yet
+                    </p>
+                    <p className="mt-1 text-[10px] sm:text-xs text-emerald-500">
+                      Create one
+                    </p>
+                  </Link>
                 )}
               </div>
             )}
           </section>
 
-          {/* Collapsible Additional Settings Accordion */}
-          <section className="overflow-hidden border shadow-sm card rounded-2xl bg-base-100/80 backdrop-blur-md border-base-content/10">
+          {/* Preferences & Session Card */}
+          <section className="space-y-3 mv-fade-up">
+            <h2 className="text-base font-bold tracking-tight sm:text-lg text-base-content">
+              Preferences &amp; Session
+            </h2>
+
+            <div className="overflow-hidden border shadow-sm divide-y rounded-2xl mv-vault-surface divide-base-content/10">
+              {/* Workspace Theme Toggle Switch */}
+              <div className="flex items-center justify-between gap-4 px-4 py-4 sm:px-6">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold sm:text-base text-base-content">
+                    Workspace Theme
+                  </p>
+                  <p className="mt-0.5 text-xs sm:text-sm text-base-content/55">
+                    Currently using {theme} mode (switches instantly)
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={theme === "dark"}
+                  aria-label="Toggle dark mode"
+                  onClick={handleToggleTheme}
+                  className="inline-flex items-center flex-shrink-0 gap-2 mv-btn-press"
+                >
+                  <span className="hidden text-xs font-medium sm:inline text-base-content/75">
+                    {theme === "dark" ? "Dark Mode" : "Light Mode"}
+                  </span>
+                  <span
+                    className={`relative inline-flex items-center w-12 h-7 p-0.5 rounded-full border transition-colors ${
+                      theme === "dark"
+                        ? "bg-emerald-500/20 border-emerald-500/45"
+                        : "bg-slate-200 border-slate-300"
+                    }`}
+                  >
+                    <span
+                      className={`inline-flex items-center justify-center w-[22px] h-[22px] rounded-full shadow-sm transition-transform duration-200 ${
+                        theme === "dark"
+                          ? "translate-x-5 bg-slate-950 text-emerald-400"
+                          : "translate-x-0 bg-white text-amber-500"
+                      }`}
+                    >
+                      {theme === "dark" ? (
+                        <MoonIcon className="w-3.5 h-3.5" />
+                      ) : (
+                        <SunIcon className="w-3.5 h-3.5" />
+                      )}
+                    </span>
+                  </span>
+                </button>
+              </div>
+
+              {/* Export JSON */}
+              <div className="flex items-center justify-between gap-4 px-4 py-4 sm:px-6">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold sm:text-base text-base-content">
+                    Export Your Data
+                  </p>
+                  <p className="mt-0.5 text-xs sm:text-sm text-base-content/55">
+                    Download all notes (including Recycle Bin) as JSON
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleExportData}
+                  disabled={exportingData}
+                  className="inline-flex items-center flex-shrink-0 gap-1.5 h-9 px-3.5 text-xs sm:text-sm font-medium border rounded-xl mv-vault-control text-base-content hover:!border-base-content/30 disabled:opacity-60 mv-btn-press"
+                >
+                  {exportingData ? (
+                    <LoaderIcon className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <DownloadIcon className="w-4 h-4" />
+                  )}
+                  <span>Export JSON</span>
+                </button>
+              </div>
+
+              {/* Send Feedback */}
+              <div className="flex items-center justify-between gap-4 px-4 py-4 sm:px-6">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold sm:text-base text-base-content">
+                    Send Feedback
+                  </p>
+                  <p className="mt-0.5 text-xs sm:text-sm text-base-content/55">
+                    Share bugs, ideas, or suggestions via Google Forms
+                  </p>
+                </div>
+                <a
+                  href={SITE_INFO.feedbackUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center flex-shrink-0 gap-1.5 h-9 px-3.5 text-xs sm:text-sm font-medium border rounded-xl mv-vault-control text-base-content hover:!border-base-content/30 mv-btn-press"
+                >
+                  <MessageSquareIcon className="w-4 h-4" />
+                  <span>Feedback</span>
+                </a>
+              </div>
+
+              {/* Mobile-only Quick Links for Archive & Recycle Bin */}
+              <Link
+                to="/archive"
+                className="flex items-center justify-between gap-4 px-4 py-3.5 transition-colors sm:hidden hover:bg-base-content/5"
+              >
+                <span className="flex items-center gap-2.5 text-sm font-semibold text-base-content">
+                  <ArchiveIcon className="w-4 h-4 text-indigo-400" />
+                  Archive
+                  {archivedCount > 0 && (
+                    <span className="px-1.5 py-0.5 text-[11px] font-semibold rounded-full bg-indigo-500/15 text-indigo-400">
+                      {archivedCount}
+                    </span>
+                  )}
+                </span>
+                <ChevronRightIcon className="w-4 h-4 text-base-content/45" />
+              </Link>
+
+              <Link
+                to="/trash"
+                className="flex items-center justify-between gap-4 px-4 py-3.5 transition-colors sm:hidden hover:bg-base-content/5"
+              >
+                <span className="flex items-center gap-2.5 text-sm font-semibold text-base-content">
+                  <Trash2Icon className="w-4 h-4 text-error" />
+                  Recycle Bin
+                  {trashCount > 0 && (
+                    <span className="px-1.5 py-0.5 text-[11px] font-semibold rounded-full bg-error/15 text-error">
+                      {trashCount}
+                    </span>
+                  )}
+                </span>
+                <ChevronRightIcon className="w-4 h-4 text-base-content/45" />
+              </Link>
+
+              {/* Sign Out */}
+              <div className="flex items-center justify-between gap-4 px-4 py-4 sm:px-6">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold sm:text-base text-base-content">
+                    Sign Out
+                  </p>
+                  <p className="mt-0.5 text-xs sm:text-sm text-base-content/55">
+                    End your current MindVault session on this browser
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="inline-flex items-center flex-shrink-0 gap-1.5 h-9 px-3.5 text-xs sm:text-sm font-medium border rounded-xl border-error/35 bg-error/10 text-error hover:bg-error/20 mv-btn-press"
+                >
+                  <LogOutIcon className="w-4 h-4" />
+                  <span>Logout</span>
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {/* Collapsible Account Deletion / Advanced Settings (opened via gear icon or click) */}
+          <section
+            ref={dangerSectionRef}
+            className="overflow-hidden border shadow-sm rounded-2xl mv-vault-surface"
+          >
             <button
               type="button"
-              onClick={() => setShowAdditionalSettings((prev) => !prev)}
-              aria-expanded={showAdditionalSettings}
-              className="flex items-center justify-between w-full px-5 py-4 text-left transition-colors sm:px-6 hover:bg-base-200/50"
+              onClick={() => setShowAccountDanger((prev) => !prev)}
+              aria-expanded={showAccountDanger}
+              className="flex items-center justify-between w-full px-4 py-3.5 text-left transition-colors sm:px-6 hover:bg-base-content/5"
             >
-              <span className="flex items-center gap-2.5 text-base font-semibold text-base-content">
-                <SettingsIcon className="w-4 h-4 text-emerald-500" />
-                Additional Settings
+              <span className="flex items-center gap-2 text-sm font-semibold text-base-content/85">
+                <AlertTriangleIcon className="w-4 h-4 text-error" />
+                Account Deletion
               </span>
-              <ChevronDownIcon
-                className={`w-4 h-4 text-base-content/60 transition-transform duration-200 ${
-                  showAdditionalSettings ? "rotate-180" : ""
+              <ChevronRightIcon
+                className={`w-4 h-4 text-base-content/50 transition-transform duration-200 ${
+                  showAccountDanger ? "rotate-90" : ""
                 }`}
               />
             </button>
 
-            {showAdditionalSettings && (
-              <div className="px-5 pb-6 space-y-5 border-t sm:px-6 pt-5 border-base-content/10 mv-slide-down">
-                {/* Preferences & Session */}
-                <div className="space-y-4">
-                  <h3 className="text-sm font-semibold tracking-wider uppercase text-base-content/55">
-                    Preferences &amp; Session
-                  </h3>
-
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                      <p className="font-medium text-base-content">Workspace Theme</p>
-                      <p className="text-sm text-base-content/60">
-                        Currently using {theme} mode (switches instantly)
-                      </p>
-                    </div>
+            {showAccountDanger && (
+              <div className="p-4 space-y-4 border-t sm:p-6 border-error/20 bg-error/5 mv-slide-down">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <h3 className="text-sm font-semibold sm:text-base text-error">
+                      Delete Account Permanently
+                    </h3>
+                    <p className="mt-1 text-xs sm:text-sm text-base-content/70">
+                      Your account is scheduled for permanent deletion in{" "}
+                      <strong>5 days</strong>. Sign back in within 5 days to cancel.
+                    </p>
+                  </div>
+                  {!showDeleteConfirm && (
                     <button
                       type="button"
-                      onClick={handleToggleTheme}
-                      className="gap-2 btn btn-outline btn-sm md:btn-md"
+                      onClick={() => setShowDeleteConfirm(true)}
+                      className="gap-2 btn btn-error btn-sm flex-shrink-0"
                     >
-                      {theme === "light" ? (
-                        <>
-                          <MoonIcon className="w-4 h-4" />
-                          Switch to Dark Mode
-                        </>
-                      ) : (
-                        <>
-                          <SunIcon className="w-4 h-4 text-amber-400" />
-                          Switch to Light Mode
-                        </>
-                      )}
+                      <Trash2Icon className="w-4 h-4" />
+                      Delete Account Permanently
                     </button>
-                  </div>
-
-                  <div className="my-0 divider" />
-
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                      <p className="font-medium text-base-content">Export Your Data</p>
-                      <p className="text-sm text-base-content/60">
-                        Download your profile and all notes (including Recycle Bin) as JSON
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleExportData}
-                      disabled={exportingData}
-                      className="gap-2 btn btn-outline btn-sm md:btn-md"
-                    >
-                      {exportingData ? (
-                        <LoaderIcon className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <DownloadIcon className="w-4 h-4" />
-                      )}
-                      Export JSON
-                    </button>
-                  </div>
-
-                  <div className="my-0 divider" />
-
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                      <p className="font-medium text-base-content">Send Feedback</p>
-                      <p className="text-sm text-base-content/60">
-                        Share bugs, ideas, or suggestions via Google Forms
-                      </p>
-                    </div>
-                    <a
-                      href={SITE_INFO.feedbackUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="gap-2 btn btn-outline btn-sm md:btn-md"
-                    >
-                      <MessageSquareIcon className="w-4 h-4" />
-                      Feedback
-                    </a>
-                  </div>
-
-                  <div className="my-0 divider" />
-
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                      <p className="font-medium text-base-content">Sign Out</p>
-                      <p className="text-sm text-base-content/60">
-                        End your current MindVault session on this browser
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleLogout}
-                      className="gap-2 btn btn-outline btn-error btn-sm md:btn-md"
-                    >
-                      <LogOutIcon className="w-4 h-4" />
-                      Logout
-                    </button>
-                  </div>
-                </div>
-
-                <div className="my-0 divider" />
-
-                {/* Delete Account (5-day grace period) */}
-                <div className="p-4 space-y-4 border rounded-2xl border-error/30 bg-error/5">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                      <h3 className="flex items-center gap-2 text-base font-semibold text-error">
-                        <AlertTriangleIcon className="w-4 h-4" />
-                        Delete Account Permanently
-                      </h3>
-                      <p className="mt-1 text-sm text-base-content/70">
-                        Your account is scheduled for permanent deletion in{" "}
-                        <strong>5 days</strong>. Sign back in within 5 days to cancel.
-                      </p>
-                    </div>
-                    {!showDeleteConfirm && (
-                      <button
-                        type="button"
-                        onClick={() => setShowDeleteConfirm(true)}
-                        className="gap-2 btn btn-error btn-sm md:btn-md flex-shrink-0"
-                      >
-                        <Trash2Icon className="w-4 h-4" />
-                        Delete Account Permanently
-                      </button>
-                    )}
-                  </div>
-
-                  {showDeleteConfirm && (
-                    <form onSubmit={handleDeleteAccount} className="pt-3 space-y-3 border-t border-error/20 mv-slide-down">
-                      <p className="text-sm text-base-content/85">
-                        You will be logged out immediately, and your account plus all notes,
-                        images, and search entries will be permanently deleted in{" "}
-                        <strong>5 days</strong> unless you sign back in. Type{" "}
-                        <span className="font-mono font-bold">DELETE</span> to confirm.
-                      </p>
-                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                        <input
-                          type="text"
-                          value={deleteConfirmText}
-                          onChange={(e) => setDeleteConfirmText(e.target.value)}
-                          placeholder="Type DELETE"
-                          className="input input-bordered input-sm md:input-md"
-                          required
-                        />
-                        {hasPassword && (
-                          <input
-                            type="password"
-                            value={deletePassword}
-                            onChange={(e) => setDeletePassword(e.target.value)}
-                            placeholder="Confirm with password"
-                            className="input input-bordered input-sm md:input-md"
-                            required
-                          />
-                        )}
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        <button
-                          type="submit"
-                          disabled={deletingAccount || deleteConfirmText.trim() !== "DELETE"}
-                          className="gap-1.5 btn btn-error btn-sm md:btn-md"
-                        >
-                          {deletingAccount ? (
-                            <LoaderIcon className="w-4 h-4 animate-spin" />
-                          ) : (
-                            <Trash2Icon className="w-4 h-4" />
-                          )}
-                          Schedule Deletion (5 Days)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowDeleteConfirm(false);
-                            setDeleteConfirmText("");
-                            setDeletePassword("");
-                          }}
-                          className="btn btn-ghost btn-sm md:btn-md"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </form>
                   )}
                 </div>
+
+                {showDeleteConfirm && (
+                  <form
+                    onSubmit={handleDeleteAccount}
+                    className="pt-3 space-y-3 border-t border-error/20 mv-slide-down"
+                  >
+                    <p className="text-xs sm:text-sm text-base-content/85">
+                      You will be logged out immediately, and your account plus all notes,
+                      images, and embeddings will be permanently deleted in{" "}
+                      <strong>5 days</strong> unless you sign back in. Type{" "}
+                      <span className="font-mono font-bold">DELETE</span> to confirm.
+                    </p>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <input
+                        type="text"
+                        value={deleteConfirmText}
+                        onChange={(e) => setDeleteConfirmText(e.target.value)}
+                        placeholder="Type DELETE"
+                        className="input input-bordered input-sm sm:input-md"
+                        required
+                      />
+                      {hasPassword && (
+                        <input
+                          type="password"
+                          value={deletePassword}
+                          onChange={(e) => setDeletePassword(e.target.value)}
+                          placeholder="Confirm with password"
+                          className="input input-bordered input-sm sm:input-md"
+                          required
+                        />
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="submit"
+                        disabled={deletingAccount || deleteConfirmText.trim() !== "DELETE"}
+                        className="gap-1.5 btn btn-error btn-sm"
+                      >
+                        {deletingAccount ? (
+                          <LoaderIcon className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Trash2Icon className="w-4 h-4" />
+                        )}
+                        Schedule Deletion (5 Days)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowDeleteConfirm(false);
+                          setDeleteConfirmText("");
+                          setDeletePassword("");
+                        }}
+                        className="btn btn-ghost btn-sm"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                )}
               </div>
             )}
           </section>
         </div>
       </main>
+
+      <MobileBottomNav />
     </div>
   );
 }
