@@ -695,7 +695,7 @@ export default function LandingPage() {
                   <SearchIcon className="w-4 h-4" />
                 </span>
                 <div className="text-left">
-                  <p className="text-xs font-bold leading-tight">Fuzzy Search</p>
+                  <p className="text-xs font-bold leading-tight">Atlas Search</p>
                   <p className={`text-[11px] leading-tight ${mutedText}`}>Typo-tolerant hits</p>
                 </div>
               </div>
@@ -746,7 +746,7 @@ export default function LandingPage() {
               </div>
               <img
                 src="/screenshots/dashboard.webp"
-                alt="MindVault dark-theme dashboard displaying pinned study plan and side project notes, AI summary badges, search bar, and editorial cover images"
+                alt="MindVault redesigned dark-theme dashboard displaying the floating pill navbar, unified search bar with Smart AI Search pill, Sort/Tags/Filter controls, and Masonry note cards with tags, AI summaries, and editorial cover images"
                 width="1920"
                 height="1200"
                 loading="eager"
@@ -759,7 +759,7 @@ export default function LandingPage() {
 
             {/* Compact mobile & tablet feature chip row */}
             <div className="flex flex-wrap justify-center gap-2 mt-5 xl:hidden">
-              {["AI Summaries", "Voice-to-Note", "Fuzzy Search"].map((label) => (
+              {["Ask Your Notes", "Smart AI Search", "Atlas Search"].map((label) => (
                 <span
                   key={label}
                   className={`inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-full border ${
