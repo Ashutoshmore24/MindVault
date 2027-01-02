@@ -3,11 +3,6 @@ import express from 'express';
 import cors from 'cors';
 import notesRoutes from './routes/notesRoutes.js';
 import connectDB from './config/db.js';
-import {
-  ensureNotesIndex,
-  isElasticsearchConfigured,
-  reindexAllNotes,
-} from './config/elasticsearch.js';
 import { purgeExpiredDeletionAccounts } from './utils/accountCleanup.js';
 import { isEmbeddingConfigured } from './utils/embed.js';
 import { syncPolicyChunks } from './utils/privacyPolicyRag.js';
@@ -160,19 +155,6 @@ connectDB().then(() => {
     );
   }, PURGE_INTERVAL_MS);
   purgeTimer.unref?.();
-
-  if (isElasticsearchConfigured()) {
-    ensureNotesIndex()
-      .then((ready) => (ready ? reindexAllNotes({ force: false }) : 0))
-      .then((count) =>
-        console.log(
-          count > 0
-            ? `Elasticsearch index ready (${count} note(s) synced).`
-            : 'Elasticsearch index already up to date.'
-        )
-      )
-      .catch((err) => console.warn('Elasticsearch startup sync skipped:', err.message));
-  }
 
   if (isEmbeddingConfigured()) {
     syncPolicyChunks({ waitForBudget: true, maxRetries: 3 })

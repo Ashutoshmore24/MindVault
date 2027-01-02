@@ -30,7 +30,7 @@ MindVault is a personal note-taking workspace designed to keep your thoughts org
 - **AI Writing Tools** — One-click **AI Summaries**, **Fix Grammar** (title + content with Undo), and **Suggest Title**.
 - **Smart Search (RAG Semantic Search)** — Toggle **Smart search** to search notes by meaning using **Gemini Embedding 2** (`gemini-embedding-2`, 512 dims, unpaid tier) and **MongoDB Atlas Vector Search**, scoped strictly to your session user and active embedding model. Filters out weak matches using `SMART_SEARCH_MIN_SCORE=0.81` and `SMART_SEARCH_MAX_GAP=0.03` (showing **"No close matches"** when nothing passes), with automatic fallback to keyword search on error (30/day quota; empty queries never call Gemini).
 - **Ask Your Notes** — Chat-style page (`/ask`) that retrieves your top 5 relevant note sections (filtered at `RAG_MIN_SCORE=0.81`), supports follow-ups via an unstored server-enforced ~2,000-token exchange window (rewritten to a standalone question, grounded only in retrieved chunks, with **New chat** reset), answers strictly via **Gemini** (`store: false`, prompt-injection delimited), deduplicates source note links with matching-section counts, clearly reports unindexed/partially indexed vaults, and refuses with zero links when notes don't have the answer (25/day quota; refunded only on service failures).
-- **Typo-Tolerant Search** — Debounced Elasticsearch fuzzy search across titles, tags, and content with automatic MongoDB fallback.
+- **Typo-Tolerant Search** — Debounced **MongoDB Atlas Search** (`$search` + fuzzy) across titles, tags, and content with automatic MongoDB regex fallback—zero separate third-party search service.
 - **Image Attachments** — Up to 5 images per note (5 MB each, 15 MB total per upload) via Cloudinary.
 - **Authentication & Email Delivery** — Email & password (strict verification required), Google & GitHub OAuth, forgot/reset password, and Brevo transactional emails.
 - **Usage Limits & Rate Limiting** — Rolling 24-hour per-user quotas (atomic MongoDB buckets) and Upstash Redis rate limiting.
@@ -58,7 +58,7 @@ MindVault is a personal note-taking workspace designed to keep your thoughts org
 - **Background RAG Indexing:** `NoteChunk` (512-dim **Gemini Embedding 2** `gemini-embedding-2` vectors, model-scoped so vectors from different models are never compared) + durable `RagSyncJob` queue persisted before save responses return; Markdown chunking (~300–500 tokens with title & tags), SHA-256 content-hash dedupe, stale-write re-read guards, RPM/TPM/daily-RPD safety throttling below free-tier limits, retry worker (keeps `429` jobs `pending`), and `backend/scripts/backfillEmbeddings.js`.
 - **Smart Search:** `GET /api/notes/search?mode=smart` powered by Atlas `$vectorSearch` with session-only `user` + `model` filtering, empirical `minScore=0.81` + `maxGap=0.03` noise filtering (**"No close matches"** empty state), frontend **Smart search** toggle, per-user daily quota (`30 / 24h`), and keyword fallback.
 - **Ask Your Notes (`/ask`):** `POST /api/notes/ask` retrieving top 5 chunks (`RAG_MIN_SCORE`), follow-up question rewriting via a server-enforced unstored ~2,000-token window of complete exchanges (with **New chat**), strict grounded Gemini answers with prompt-injection defense (`<notes_data>` delimiter), server-mapped integer citations (`citedChunkNumbers` `1`–`5`, invalid/duplicate values ignored, unverified answers suppressed), clear unindexed/partially indexed messaging, `25 / 24h` quota (refunded only on service errors), and clean chat UI.
-- **Evaluation Scripts:** `backend/scripts/evalSearch.js` (Atlas `$vectorSearch` vs Elasticsearch vs keyword + two-user isolation + threshold sweep) and `backend/scripts/evalAsk.js` (live Gemini Ask + prompt-injection test note).
+- **Evaluation Scripts:** `backend/scripts/evalSearch.js` (Atlas `$vectorSearch` vs Atlas `$search` vs keyword + two-user isolation + threshold sweep) and `backend/scripts/evalAsk.js` (live Gemini Ask + prompt-injection test note).
 - **Privacy & Config:** Updated `/privacy` for Gemini Embedding 2 on the unpaid tier (plus `rag_provider_quota` daily counter), and `backend/.env.example`.
 
 ## 🏷️ Version 1.0
@@ -67,7 +67,7 @@ MindVault is a personal note-taking workspace designed to keep your thoughts org
 
 - Public **Vault** landing page (`/`) and pre-rendered **Privacy Policy** (`/privacy`) with `sitemap.xml` and `robots.txt`.
 - Full note lifecycle: create, edit, pin, archive, Recycle Bin, restore, and permanent delete.
-- **Tags** (max 5/note, 20 chars, lowercase, no duplicates) indexed in MongoDB and Elasticsearch and included in JSON export.
+- **Tags** (max 5/note, 20 chars, lowercase, no duplicates) indexed in MongoDB Atlas Search and included in JSON export.
 - **Combinable filters & sorting** (`updated`, `created`, `title`, pinned-first) synced to URL query parameters.
 - **Local draft autosave** per user and per note with Restore / Discard prompts and cleanup on save/sign-out.
 - **Note exports** in Markdown (`.md`) and clean Save-as-PDF print view using the last saved version.
@@ -92,7 +92,7 @@ MindVault is a personal note-taking workspace designed to keep your thoughts org
 | React 19 | Node.js & Express |
 | Vite 8 | MongoDB & Mongoose |
 | Tailwind CSS & DaisyUI | Passport.js (Local, Google, GitHub) |
-| React Router | Elasticsearch (fuzzy search) |
+| React Router | MongoDB Atlas Search (`$search` + fuzzy) |
 | Axios | Upstash Redis (rate limiting) |
 | Lucide React | Cloudinary (image storage) |
 | React Markdown + remark-gfm | Google Gemini AI (`@google/genai`) |
@@ -122,7 +122,7 @@ MindVault/
 ├── backend/
 │   ├── src/
 │   │   ├── auth/                # Passport Local, Google, GitHub strategies
-│   │   ├── config/              # DB, Cloudinary, Elasticsearch, Gemini, Brevo, Upstash
+│   │   ├── config/              # DB, Cloudinary, Gemini, Brevo, Upstash
 │   │   ├── controllers/         # Auth & Notes controllers
 │   │   ├── middleware/          # Rate limiters & Multer upload validation
 │   │   ├── models/              # User, Note, AuthToken, UsageEvent
@@ -166,7 +166,7 @@ npm install --prefix frontend
 
 **3. Configure environment variables**
 
-Create `backend/.env` (see `backend/.env.example` for all supported variables). Required for local use: `PORT`, `SESSION_SECRET`, `CLIENT_URL`, and `MONGO_URL`. Optional integrations fall back cleanly when unset (MongoDB search when Elasticsearch or `GEMINI_API_KEY` is unset; console verification/reset links in dev when Brevo is unset).
+Create `backend/.env` (see `backend/.env.example` for all supported variables). Required for local use: `PORT`, `SESSION_SECRET`, `CLIENT_URL`, and `MONGO_URL`. Optional integrations fall back cleanly when unset (standard MongoDB search when Atlas Search index is absent or `GEMINI_API_KEY` is unset; console verification/reset links in dev when Brevo is unset).
 
 **4. Run tests, lint, and build**
 
@@ -204,7 +204,7 @@ Visit `http://localhost:5173`.
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | Optional GitHub OAuth 2.0 |
 | `CLOUDINARY_CLOUD_NAME` / `CLOUDINARY_API_KEY` / `CLOUDINARY_API_SECRET` | Optional image uploads |
 | `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | Optional Redis rate limiting |
-| `ELASTICSEARCH_NODE` / `ELASTICSEARCH_API_KEY` | Optional fuzzy search |
+| `ATLAS_SEARCH_INDEX` | Optional Atlas Search index override (defaults to `notes_search_index`) |
 | `GEMINI_API_KEY` | Optional AI summaries, grammar, titles, voice transcription, embeddings (`gemini-embedding-2`, 512 dims), Smart search & Ask |
 | `GEMINI_MODEL` | Optional Gemini generation model override (defaults to `gemini-3.5-flash-lite`) |
 | `RAG_VECTOR_INDEX` | Atlas Vector Search index name (defaults to `vector_index`) |

@@ -6,7 +6,6 @@ import {
   getTrashNotes,
   searchNotes,
   askNotes,
-  reindexUserNotes,
   getNoteById,
   createNote,
   updateNote,
@@ -40,7 +39,6 @@ router.post('/ask', askNotes);
 router.get('/archived', getArchivedNotes);
 router.get('/trash', getTrashNotes);
 router.delete('/trash/empty', emptyTrash);
-router.post('/reindex', reindexUserNotes);
 router.post('/fix-grammar', fixGrammar);
 router.post('/suggest-title', suggestTitle);
 router.post('/transcribe', uploadSingleAudio('audio'), transcribeVoiceNote);

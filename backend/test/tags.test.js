@@ -2,9 +2,6 @@ import { describe, it, mock, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 
-// Force MongoDB path in controller tests (prevent live Elastic Cloud calls from local .env)
-delete process.env.ELASTICSEARCH_NODE;
-
 const { default: Note } = await import('../src/models/Note.js');
 const { default: NoteChunk } = await import('../src/models/NoteChunk.js');
 const { default: RagSyncJob } = await import('../src/models/RagSyncJob.js');
@@ -30,9 +27,7 @@ const {
   emptyTrash,
 } = await import('../src/controllers/notes.controller.js');
 const { exportUserData } = await import('../src/controllers/auth.controller.js');
-const es = await import('../src/config/elasticsearch.js');
-// Prevent live Elastic Cloud calls from local backend/.env during tests
-delete process.env.ELASTICSEARCH_NODE;
+const atlasSearch = await import('../src/utils/atlasSearch.js');
 
 const USER_A = new mongoose.Types.ObjectId('64b00000000000000000000a');
 const USER_B = new mongoose.Types.ObjectId('64b00000000000000000000b');
@@ -86,7 +81,6 @@ const makeChainableQuery = (resolvedValue) => {
 
 beforeEach(() => {
   process.env.NODE_ENV = 'test';
-  delete process.env.ELASTICSEARCH_NODE;
   mock.method(NoteChunk, 'deleteMany', async () => ({}));
   mock.method(RagSyncJob, 'deleteOne', async () => ({}));
   mock.method(RagSyncJob, 'findOneAndUpdate', async () => ({}));
@@ -94,7 +88,6 @@ beforeEach(() => {
 
 afterEach(() => {
   mock.restoreAll();
-  delete process.env.ELASTICSEARCH_NODE;
 });
 
 describe('Tag validation helper (validateTags / normalizeTagFilter)', () => {
@@ -344,58 +337,85 @@ describe('Filtering, search, export, and ownership enforcement', () => {
     assert.ok(seenQuery.$or.some((clause) => 'tags' in clause));
   });
 
-  it('searchNotesInElasticsearch includes tags^2, tags _source, userId, and tags.keyword filter', async () => {
-    process.env.ELASTICSEARCH_NODE = 'http://localhost:9200';
-    const client = es.getElasticsearchClient();
-    assert.ok(client);
-
-    let capturedSearchArgs = null;
-    mock.method(client.indices, 'exists', async () => true);
-    mock.method(client.indices, 'getMapping', async () => ({
-      [es.getNotesIndexName()]: { mappings: { properties: { tags: { type: 'text' } } } },
-    }));
-    mock.method(client.indices, 'putMapping', async () => ({ acknowledged: true }));
-    mock.method(client, 'search', async (args) => {
-      capturedSearchArgs = args;
-      return {
-        hits: {
-          total: { value: 1 },
-          hits: [
-            {
-              _id: NOTE_ID.toString(),
-              _source: {
-                title: 'Study',
-                content: 'Notes',
-                tags: ['cs', 'exam'],
-                isPinned: false,
-                hasSummary: false,
-              },
-            },
-          ],
-        },
-      };
+  it('buildAtlasSearchPipeline includes exact boosts, conservative fuzzy options, owner filter, mustNot, and postMatch', () => {
+    assert.deepEqual(atlasSearch.NOTES_SEARCH_INDEX_DEFINITION.mappings.fields.tags, [
+      { type: 'string', analyzer: 'lucene.standard' },
+      { type: 'token', normalizer: 'lowercase' },
+    ]);
+    assert.equal(atlasSearch.buildFuzzyOptions('go'), null);
+    assert.equal(atlasSearch.buildFuzzyOptions('ZEPHYR-9942-COBALT'), null);
+    assert.deepEqual(atlasSearch.buildFuzzyOptions('ramn'), {
+      maxEdits: 1,
+      prefixLength: 1,
+      maxExpansions: 50,
+    });
+    assert.deepEqual(atlasSearch.buildFuzzyOptions('recpie'), {
+      maxEdits: 1,
+      prefixLength: 2,
+      maxExpansions: 50,
+    });
+    assert.deepEqual(atlasSearch.buildFuzzyOptions('photograhy'), {
+      maxEdits: 2,
+      prefixLength: 2,
+      maxExpansions: 50,
     });
 
-    const result = await es.searchNotesInElasticsearch({
+    const pipeline = atlasSearch.buildAtlasSearchPipeline({
       userId: USER_A,
       query: 'exm',
+      tag: 'CS',
+    });
+    const compound = pipeline[0].$search.compound;
+    assert.equal(pipeline[0].$search.index, 'notes_search_index');
+    assert.deepEqual(compound.filter, [
+      { equals: { path: 'user', value: USER_A } },
+      { equals: { path: 'tags', value: 'cs' } },
+    ]);
+    assert.deepEqual(compound.mustNot, [
+      { equals: { path: 'isDeleted', value: true } },
+      { equals: { path: 'isArchived', value: true } },
+    ]);
+    assert.equal(compound.should[0].text.path, 'title');
+    assert.equal(compound.should[0].text.score.boost.value, 5);
+    assert.equal(compound.should[0].text.fuzzy, undefined);
+    assert.equal(compound.should[3].text.path, 'title');
+    assert.equal(compound.should[3].text.score.boost.value, 3);
+    assert.deepEqual(compound.should[3].text.fuzzy, {
+      maxEdits: 1,
+      prefixLength: 1,
+      maxExpansions: 50,
+    });
+    assert.equal(compound.should[4].text.path, 'tags');
+    assert.equal(compound.should[4].text.score.boost.value, 2);
+    assert.equal(compound.should[5].text.path, 'content');
+    assert.deepEqual(pipeline[1].$match, {
+      user: USER_A,
+      isDeleted: { $ne: true },
+      isArchived: { $ne: true },
+      tags: 'cs',
+    });
+
+    const codePipeline = atlasSearch.buildAtlasSearchPipeline({
+      userId: USER_A,
+      query: 'force-with-lease',
+    });
+    assert.equal(codePipeline[0].$search.compound.should[0].phrase.query, 'force-with-lease');
+  });
+
+  it('searchNotesInAtlas filters out any unexpected owner mismatch (defense-in-depth)', async () => {
+    mock.method(Note, 'aggregate', async () => [
+      { _id: NOTE_ID, user: USER_A, title: 'Mine', content: 'Body', tags: ['cs'] },
+      { _id: new mongoose.Types.ObjectId(), user: USER_B, title: 'Leak', content: 'Secret', tags: ['cs'] },
+    ]);
+
+    const result = await atlasSearch.searchNotesInAtlas({
+      userId: USER_A,
+      query: 'mine',
       tag: 'cs',
     });
 
     assert.equal(result.total, 1);
-    assert.deepEqual(result.notes[0].tags, ['cs', 'exam']);
-    assert.ok(capturedSearchArgs._source.includes('tags'));
-    const filters = capturedSearchArgs.query.bool.filter;
-    assert.deepEqual(filters, [
-      { term: { userId: USER_A.toString() } },
-      { term: { isDeleted: false } },
-      { term: { 'tags.keyword': 'cs' } },
-    ]);
-    assert.deepEqual(capturedSearchArgs.query.bool.must[0].multi_match.fields, [
-      'title^3',
-      'tags^2',
-      'content',
-    ]);
+    assert.equal(result.notes[0].title, 'Mine');
   });
 
   it('exportUserData scopes to owner and includes tags (defaulting legacy notes to [])', async () => {
@@ -548,21 +568,8 @@ describe('Filtering, search, export, and ownership enforcement', () => {
     assert.deepEqual(searchQuery['attachments.0'], { $exists: true });
   });
 
-  it('searchNotesInElasticsearch applies combined tag, summarized, pinned, and images filters', async () => {
-    process.env.ELASTICSEARCH_NODE = 'http://localhost:9200';
-    const client = es.getElasticsearchClient();
-    let capturedArgs = null;
-    mock.method(client.indices, 'exists', async () => true);
-    mock.method(client.indices, 'getMapping', async () => ({
-      [es.getNotesIndexName()]: { mappings: { properties: { tags: { type: 'text' } } } },
-    }));
-    mock.method(client.indices, 'putMapping', async () => ({ acknowledged: true }));
-    mock.method(client, 'search', async (args) => {
-      capturedArgs = args;
-      return { hits: { total: { value: 0 }, hits: [] } };
-    });
-
-    await es.searchNotesInElasticsearch({
+  it('buildAtlasSearchPipeline applies combined tag, summarized, pinned, and images filters', () => {
+    const pipeline = atlasSearch.buildAtlasSearchPipeline({
       userId: USER_A,
       query: 'roadmap',
       tag: 'work',
@@ -571,13 +578,55 @@ describe('Filtering, search, export, and ownership enforcement', () => {
       imagesOnly: true,
     });
 
-    assert.deepEqual(capturedArgs.query.bool.filter, [
-      { term: { userId: USER_A.toString() } },
-      { term: { isDeleted: false } },
-      { term: { 'tags.keyword': 'work' } },
-      { term: { hasSummary: true } },
-      { term: { isPinned: true } },
-      { range: { attachmentCount: { gt: 0 } } },
+    assert.deepEqual(pipeline[0].$search.compound.filter, [
+      { equals: { path: 'user', value: USER_A } },
+      { equals: { path: 'tags', value: 'work' } },
+      { equals: { path: 'isPinned', value: true } },
     ]);
+    assert.deepEqual(pipeline[1].$match, {
+      user: USER_A,
+      isDeleted: { $ne: true },
+      isArchived: { $ne: true },
+      tags: 'work',
+      isPinned: true,
+      summary: { $exists: true, $nin: ['', null] },
+      'attachments.0': { $exists: true },
+    });
+  });
+
+  it('searchNotes uses Atlas Search when connected and falls back cleanly to MongoDB on error', async () => {
+    const origDescriptor = Object.getOwnPropertyDescriptor(mongoose.connection, 'readyState');
+    Object.defineProperty(mongoose.connection, 'readyState', { value: 1, configurable: true });
+    try {
+      let seenPipeline = null;
+      mock.method(Note, 'aggregate', async (pipeline) => {
+        seenPipeline = pipeline;
+        return [{ _id: NOTE_ID, user: USER_A, title: 'Spicy Miso Ramen', tags: ['cooking'] }];
+      });
+
+      const okRes = makeRes();
+      await searchNotes({ user: { _id: USER_A }, query: { q: 'ramn' } }, okRes);
+      assert.equal(okRes.statusCode, 200);
+      assert.equal(okRes.body.engine, 'atlas-search');
+      assert.equal(okRes.body.notes.length, 1);
+      assert.equal(String(seenPipeline[0].$search.compound.filter[0].equals.value), String(USER_A));
+
+      mock.restoreAll();
+      mock.method(Note, 'aggregate', async () => {
+        throw new Error('Index missing');
+      });
+      mock.method(Note, 'find', () =>
+        makeChainableQuery([{ _id: NOTE_ID, title: 'Fallback Ramen', tags: ['cooking'] }])
+      );
+
+      const fbRes = makeRes();
+      await searchNotes({ user: { _id: USER_A }, query: { q: 'Ramen' } }, fbRes);
+      assert.equal(fbRes.statusCode, 200);
+      assert.equal(fbRes.body.engine, 'mongodb-fallback');
+      assert.equal(fbRes.body.notes.length, 1);
+    } finally {
+      if (origDescriptor) Object.defineProperty(mongoose.connection, 'readyState', origDescriptor);
+      else delete mongoose.connection.readyState;
+    }
   });
 });

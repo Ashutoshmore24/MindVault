@@ -9,7 +9,6 @@ const {
   resolveSortOption,
   sortNotesList,
 } = await import('../src/controllers/notes.controller.js');
-delete process.env.ELASTICSEARCH_NODE;
 
 const USER_A = new mongoose.Types.ObjectId('64b00000000000000000000a');
 
@@ -54,12 +53,10 @@ const makeChain = (resolvedValue, tracker = {}) => {
 };
 
 beforeEach(() => {
-  delete process.env.ELASTICSEARCH_NODE;
 });
 
 afterEach(() => {
   mock.restoreAll();
-  delete process.env.ELASTICSEARCH_NODE;
 });
 
 describe('Note sorting (updated, created, title — pinned first)', () => {

@@ -9,7 +9,11 @@ import NoteChunk from '../src/models/NoteChunk.js';
 import { EMBEDDING_MODEL, embed } from '../src/utils/embed.js';
 import { chunkNote, computeNoteContentHash } from '../src/utils/chunker.js';
 import { VECTOR_INDEX_DEFINITION, DEFAULT_RAG_MIN_SCORE } from '../src/utils/vectorSearch.js';
-import { getElasticsearchClient, getNotesIndexName } from '../src/config/elasticsearch.js';
+import {
+  DEFAULT_ATLAS_SEARCH_INDEX,
+  NOTES_SEARCH_INDEX_DEFINITION,
+  searchNotesInAtlas,
+} from '../src/utils/atlasSearch.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -17,7 +21,7 @@ dotenv.config({ path: path.resolve(__dirname, '../.env') });
 
 const DEV_DB_NAME = 'mindvault_rag_dev';
 const VECTOR_INDEX_NAME = process.env.RAG_VECTOR_INDEX?.trim() || 'vector_index';
-const TEMP_ES_INDEX = 'mindvault-rag-eval-temp';
+const ATLAS_SEARCH_INDEX_NAME = process.env.ATLAS_SEARCH_INDEX?.trim() || DEFAULT_ATLAS_SEARCH_INDEX;
 const USER_A_EMAIL = 'rag-eval-a@dev.local';
 const USER_B_EMAIL = 'rag-eval-b@dev.local';
 
@@ -99,14 +103,12 @@ const parseArgs = (argv) => {
     rpm: Number.parseInt(process.env.GEMINI_EMBED_MAX_RPM || '80', 10),
     saveReport: '',
     minScore: DEFAULT_RAG_MIN_SCORE,
-    keepTempEs: false,
   };
   for (const raw of argv) {
     if (raw.startsWith('--file=')) args.testFile = path.resolve(raw.slice('--file='.length));
     else if (raw.startsWith('--rpm=')) args.rpm = Math.max(1, Number.parseInt(raw.slice('--rpm='.length), 10) || 80);
     else if (raw.startsWith('--report=')) args.saveReport = path.resolve(raw.slice('--report='.length));
     else if (raw.startsWith('--min-score=')) args.minScore = Number.parseFloat(raw.slice('--min-score='.length)) || DEFAULT_RAG_MIN_SCORE;
-    else if (raw === '--keep-temp-es') args.keepTempEs = true;
   }
   return args;
 };
@@ -230,48 +232,38 @@ async function runMongoTokenKeyword(userId, question) {
     .map((r) => r.title);
 }
 
-async function runTempElasticsearchEval(userId, notes, answerableQuestions, keepTempEs) {
-  const client = getElasticsearchClient();
-  if (!client) {
-    return { status: 'untested', reason: 'Elasticsearch is not configured.' };
-  }
-  const prodIndex = getNotesIndexName();
-  if (TEMP_ES_INDEX === prodIndex) {
-    return { status: 'untested', reason: 'Refusing to use production ES index name.' };
-  }
+async function ensureAtlasNotesSearchIndex() {
+  const col = Note.collection;
+  const existing = await col.listSearchIndexes(ATLAS_SEARCH_INDEX_NAME).toArray().catch(() => []);
 
-  try {
-    const exists = await client.indices.exists({ index: TEMP_ES_INDEX });
-    if (exists) {
-      await client.indices.delete({ index: TEMP_ES_INDEX });
-    }
-    // Serverless-safe create (mappings only, no number_of_shards)
-    await client.indices.create({
-      index: TEMP_ES_INDEX,
-      mappings: {
-        properties: {
-          userId: { type: 'keyword' },
-          isDeleted: { type: 'boolean' },
-          isArchived: { type: 'boolean' },
-          title: { type: 'text' },
-          content: { type: 'text' },
-          tags: { type: 'text', fields: { keyword: { type: 'keyword' } } },
-        },
-      },
+  if (existing.length === 0) {
+    console.log(`Creating Atlas Search index "${ATLAS_SEARCH_INDEX_NAME}" on ${mongoose.connection.name}.notes...`);
+    await col.createSearchIndex({
+      name: ATLAS_SEARCH_INDEX_NAME,
+      type: 'search',
+      definition: NOTES_SEARCH_INDEX_DEFINITION,
     });
+  } else {
+    console.log(`Found existing Atlas Search index "${ATLAS_SEARCH_INDEX_NAME}" (status=${existing[0].status}, queryable=${existing[0].queryable}).`);
+  }
 
-    const ops = notes.flatMap((n) => [
-      { index: { _index: TEMP_ES_INDEX, _id: String(n._id) } },
-      {
-        userId: String(n.user),
-        isDeleted: false,
-        isArchived: false,
-        title: n.title,
-        content: n.content,
-        tags: n.tags || [],
-      },
-    ]);
-    await client.bulk({ refresh: true, operations: ops });
+  const deadline = Date.now() + 180000;
+  while (Date.now() < deadline) {
+    const indexes = await col.listSearchIndexes(ATLAS_SEARCH_INDEX_NAME).toArray();
+    const idx = indexes.find((i) => i.name === ATLAS_SEARCH_INDEX_NAME);
+    if (idx && (idx.status === 'READY' || idx.queryable === true)) {
+      console.log(`Atlas Search index "${ATLAS_SEARCH_INDEX_NAME}" is READY.`);
+      return true;
+    }
+    console.log(`Waiting for Atlas Search index... (status=${idx?.status || 'UNKNOWN'})`);
+    await sleep(5000);
+  }
+  throw new Error(`Timed out waiting for Atlas Search index "${ATLAS_SEARCH_INDEX_NAME}" to become READY.`);
+}
+
+async function runAtlasSearchEval(userId, answerableQuestions) {
+  try {
+    await ensureAtlasNotesSearchIndex();
 
     let top1 = 0;
     let top3 = 0;
@@ -279,31 +271,12 @@ async function runTempElasticsearchEval(userId, notes, answerableQuestions, keep
     const missesTop5 = [];
 
     for (const q of answerableQuestions) {
-      const resp = await client.search({
-        index: TEMP_ES_INDEX,
-        size: 5,
-        _source: ['title'],
-        query: {
-          bool: {
-            filter: [
-              { term: { userId: String(userId) } },
-              { term: { isDeleted: false } },
-            ],
-            must: [
-              {
-                multi_match: {
-                  query: q.question,
-                  fields: ['title^3', 'tags^2', 'content'],
-                  fuzziness: 'AUTO',
-                  prefix_length: 1,
-                  max_expansions: 30,
-                },
-              },
-            ],
-          },
-        },
+      const resp = await searchNotesInAtlas({
+        userId,
+        query: q.question,
+        limit: 5,
       });
-      const titles = (resp.hits?.hits || []).map((h) => h._source?.title || '');
+      const titles = (resp.notes || []).map((n) => n.title || '');
       const rank = titles.indexOf(q.expected);
       if (rank === 0) top1 += 1;
       if (rank >= 0 && rank < 3) top3 += 1;
@@ -313,7 +286,7 @@ async function runTempElasticsearchEval(userId, notes, answerableQuestions, keep
 
     return {
       status: 'tested',
-      tempIndex: TEMP_ES_INDEX,
+      index: ATLAS_SEARCH_INDEX_NAME,
       top1: `${top1}/${answerableQuestions.length} (${Math.round((top1 / answerableQuestions.length) * 100)}%)`,
       top3: `${top3}/${answerableQuestions.length} (${Math.round((top3 / answerableQuestions.length) * 100)}%)`,
       top5: `${top5}/${answerableQuestions.length} (${Math.round((top5 / answerableQuestions.length) * 100)}%)`,
@@ -321,10 +294,6 @@ async function runTempElasticsearchEval(userId, notes, answerableQuestions, keep
     };
   } catch (err) {
     return { status: 'untested', reason: err.message };
-  } finally {
-    if (!keepTempEs) {
-      await client.indices.delete({ index: TEMP_ES_INDEX }).catch(() => {});
-    }
   }
 }
 
@@ -538,9 +507,9 @@ async function main() {
       userBForBControl.topNotes.some((h) => titleByIdB.get(String(h.noteId)) === 'Cobalt Submarine Blueprint Secret'),
   };
 
-  // Optional temp Elasticsearch comparison (never touches production index)
-  console.log('Running Elasticsearch comparison on temporary index...');
-  const esReport = await runTempElasticsearchEval(userA._id, insertedA, answerable, args.keepTempEs);
+  // Atlas Search ($search + fuzzy) comparison on dev DB notes collection
+  console.log('Running Atlas Search ($search + fuzzy) comparison...');
+  const atlasSearchReport = await runAtlasSearchEval(userA._id, answerable);
 
   // Threshold evaluation + sweep across cosine similarity range for threshold recommendation
   const threshold = args.minScore;
@@ -578,7 +547,7 @@ async function main() {
         top3: `${smartStats.top3}/${answerable.length} (${Math.round((smartStats.top3 / answerable.length) * 100)}%)`,
         top5: `${smartStats.top5}/${answerable.length} (${Math.round((smartStats.top5 / answerable.length) * 100)}%)`,
       },
-      elasticsearch: esReport,
+      atlasSearch: atlasSearchReport,
       keywordExactAppQuery: {
         top1: `${kwExact.top1}/${answerable.length} (${Math.round((kwExact.top1 / answerable.length) * 100)}%)`,
         top3: `${kwExact.top3}/${answerable.length} (${Math.round((kwExact.top3 / answerable.length) * 100)}%)`,

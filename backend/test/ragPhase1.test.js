@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 
 process.env.NODE_ENV = 'test';
-delete process.env.ELASTICSEARCH_NODE;
 
 const { default: Note } = await import('../src/models/Note.js');
 const { default: NoteChunk } = await import('../src/models/NoteChunk.js');
@@ -44,8 +43,6 @@ const {
 const { permanentlyDeleteUser } = await import('../src/utils/accountCleanup.js');
 const { runBackfill } = await import('../scripts/backfillEmbeddings.js');
 
-delete process.env.ELASTICSEARCH_NODE;
-
 const USER_A = new mongoose.Types.ObjectId('64c00000000000000000000a');
 const NOTE_ID = new mongoose.Types.ObjectId('64c000000000000000000101');
 const fakeVec = (fill = 0.01) => Array(EMBEDDING_DIMENSIONS).fill(fill);
@@ -76,7 +73,6 @@ const makeChain = (value) => {
 
 beforeEach(() => {
   process.env.NODE_ENV = 'test';
-  delete process.env.ELASTICSEARCH_NODE;
   resetThrottleStateForTests();
   resetEmbeddingQuotaStateForTests();
 });

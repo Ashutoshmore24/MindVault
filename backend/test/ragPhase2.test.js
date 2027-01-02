@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 
 process.env.NODE_ENV = 'test';
-delete process.env.ELASTICSEARCH_NODE;
 
 const { default: Note } = await import('../src/models/Note.js');
 const { default: NoteChunk } = await import('../src/models/NoteChunk.js');
@@ -20,7 +19,6 @@ const {
   smartSearchNotes,
 } = await import('../src/utils/vectorSearch.js');
 const { searchNotes } = await import('../src/controllers/notes.controller.js');
-delete process.env.ELASTICSEARCH_NODE;
 
 const USER_A = new mongoose.Types.ObjectId('64d00000000000000000000a');
 const USER_B = new mongoose.Types.ObjectId('64d00000000000000000000b');
@@ -53,7 +51,6 @@ const makeChain = (val) => {
 };
 
 beforeEach(() => {
-  delete process.env.ELASTICSEARCH_NODE;
   delete process.env.RAG_MIN_SCORE;
   delete process.env.SMART_SEARCH_MIN_SCORE;
   delete process.env.SMART_SEARCH_MAX_GAP;
@@ -61,7 +58,6 @@ beforeEach(() => {
 
 afterEach(() => {
   mock.restoreAll();
-  delete process.env.ELASTICSEARCH_NODE;
   delete process.env.RAG_MIN_SCORE;
   delete process.env.SMART_SEARCH_MIN_SCORE;
   delete process.env.SMART_SEARCH_MAX_GAP;
