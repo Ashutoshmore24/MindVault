@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import Note from '../models/Note.js';
 import NoteChunk from '../models/NoteChunk.js';
 import {
@@ -6,12 +7,9 @@ import {
     uploadImageBuffer,
 } from '../config/cloudinary.js';
 import {
-    indexNote,
-    isElasticsearchConfigured,
-    reindexNotesForUser,
-    removeNoteFromIndex,
-    searchNotesInElasticsearch,
-} from '../config/elasticsearch.js';
+    isAtlasSearchEnabled,
+    searchNotesInAtlas,
+} from '../utils/atlasSearch.js';
 import {
     NOT_FOUND_ANSWER,
     fixNoteGrammar,
@@ -363,9 +361,9 @@ async function searchNotes(req, res) {
             }
         }
 
-        if (isElasticsearchConfigured()) {
+        if (isAtlasSearchEnabled() && mongoose.connection.readyState === 1) {
             try {
-                const result = await searchNotesInElasticsearch({
+                const result = await searchNotesInAtlas({
                     userId: sessionUserId,
                     query,
                     tag: tagFilter,
@@ -374,15 +372,17 @@ async function searchNotes(req, res) {
                     imagesOnly,
                 });
 
-                const sortedNotes = sortNotesList(result?.notes || [], sortKey);
+                const resultNotes = hasExplicitSort
+                    ? sortNotesList(result?.notes || [], sortKey)
+                    : (result?.notes || []);
                 return res.status(200).json({
-                    notes: sortedNotes,
-                    total: result?.total ?? sortedNotes.length,
-                    engine: 'elasticsearch',
+                    notes: resultNotes,
+                    total: result?.total ?? resultNotes.length,
+                    engine: 'atlas-search',
                     fallback: fellBackFromSmart,
                 });
-            } catch (esError) {
-                console.warn('Elasticsearch search failed, falling back to MongoDB:', esError.message);
+            } catch (atlasError) {
+                console.warn('Atlas Search failed, falling back to MongoDB:', atlasError.message);
                 const regex = new RegExp(escapeRegex(query), 'i');
                 const notes = await applySearchSort(
                     Note.find({
@@ -692,22 +692,6 @@ async function askNotes(req, res) {
     }
 }
 
-async function reindexUserNotes(req, res) {
-    if (!isElasticsearchConfigured()) {
-        return res.status(503).json({
-            message: 'Elasticsearch is not configured yet. Set ELASTICSEARCH_NODE to enable indexing.',
-        });
-    }
-
-    try {
-        const indexed = await reindexNotesForUser(req.user._id);
-        return res.status(200).json({ message: `Indexed ${indexed} note(s).`, indexed });
-    } catch (error) {
-        console.error('Error reindexing notes:', error);
-        return res.status(500).json({ message: 'Failed to reindex notes.' });
-    }
-}
-
 async function getNoteById(req, res) {
     try {
         const existingNote = await Note.findOne({ _id: req.params.id, user: req.user._id });
@@ -778,10 +762,7 @@ async function createNote(req, res) {
         });
 
         const savedNote = await newNote.save();
-        await Promise.all([
-            indexNote(savedNote),
-            enqueueNoteIndex(savedNote),
-        ]);
+        await enqueueNoteIndex(savedNote);
         res.status(201).json({ savedNote });
     } catch (error) {
         await refundUsage(usageEventId);
@@ -866,20 +847,12 @@ async function updateNote(req, res) {
             uploadedAttachments = await uploadNoteImages(files);
         }
 
-        const prevCoverUrl = existingNote.attachments?.[0]?.url || '';
-        const prevAttachmentCount = existingNote.attachments?.length || 0;
         const nextAttachments = [...keptAttachments, ...uploadedAttachments];
-        const nextCoverUrl = nextAttachments[0]?.url || '';
 
         const ragContentChanged =
             existingNote.title !== title ||
             existingNote.content !== content ||
             !areTagListsEqual(prevTags, nextTags);
-
-        const shouldReindex =
-            ragContentChanged ||
-            prevCoverUrl !== nextCoverUrl ||
-            prevAttachmentCount !== nextAttachments.length;
 
         existingNote.title = title;
         existingNote.content = content;
@@ -887,9 +860,6 @@ async function updateNote(req, res) {
         existingNote.attachments = nextAttachments;
 
         const updatedNote = await existingNote.save();
-        if (shouldReindex) {
-            await indexNote(updatedNote);
-        }
         if (ragContentChanged) {
             await enqueueNoteIndex(updatedNote);
         }
@@ -937,15 +907,9 @@ async function toggleArchiveNote(req, res) {
         const updatedNote = await note.save();
 
         if (nextArchived) {
-            await Promise.all([
-                removeNoteFromIndex(updatedNote._id),
-                removeNoteChunks(updatedNote._id, req.user._id),
-            ]);
+            await removeNoteChunks(updatedNote._id, req.user._id);
         } else {
-            await Promise.all([
-                indexNote(updatedNote),
-                enqueueNoteIndex(updatedNote),
-            ]);
+            await enqueueNoteIndex(updatedNote);
         }
 
         return res.status(200).json({
@@ -968,7 +932,6 @@ async function togglePinNote(req, res) {
         note.isPinned =
             typeof req.body?.isPinned === 'boolean' ? req.body.isPinned : !note.isPinned;
         const updatedNote = await note.save();
-        await indexNote(updatedNote);
 
         return res.status(200).json({ note: updatedNote });
     } catch (error) {
@@ -1009,16 +972,10 @@ async function summarizeNote(req, res) {
         }
         usageEventId = usage.eventId;
 
-        const hadSummary = Boolean(note.summary);
         const summary = await summarizeNoteContent({ title, content });
         note.summary = summary;
         note.summaryUpdatedAt = new Date();
         await note.save();
-
-        // Only reindex when hasSummary flips from false -> true
-        if (!hadSummary) {
-            await indexNote(note);
-        }
 
         return res.status(200).json({
             summary: note.summary,
@@ -1155,10 +1112,7 @@ async function deleteNote(req, res) {
         note.archivedAt = null;
         await note.save();
 
-        await Promise.all([
-            removeNoteFromIndex(note._id),
-            removeNoteChunks(note._id, req.user._id),
-        ]);
+        await removeNoteChunks(note._id, req.user._id);
 
         res.status(200).json({ message: "Note moved to Recycle Bin.", note });
     } catch (error) {
@@ -1182,10 +1136,7 @@ async function restoreNote(req, res) {
         note.deletedAt = null;
         await note.save();
 
-        await Promise.all([
-            indexNote(note),
-            enqueueNoteIndex(note),
-        ]);
+        await enqueueNoteIndex(note);
 
         return res.status(200).json({ message: "Note restored.", note });
     } catch (error) {
@@ -1210,10 +1161,7 @@ async function permanentDeleteNote(req, res) {
             );
         }
 
-        await Promise.all([
-            removeNoteFromIndex(deletedNote._id),
-            removeNoteChunks(deletedNote._id, req.user._id),
-        ]);
+        await removeNoteChunks(deletedNote._id, req.user._id);
 
         return res.status(200).json({ message: "Note permanently deleted.", deletedNote });
     } catch (error) {
@@ -1239,7 +1187,6 @@ async function emptyTrash(req, res) {
 
         await Promise.all([
             ...publicIds.map((publicId) => deleteCloudinaryImage(publicId)),
-            ...trashedNotes.map((note) => removeNoteFromIndex(note._id)),
             ...trashedNotes.map((note) => removeNoteChunks(note._id, req.user._id)),
         ]);
 
@@ -1265,7 +1212,6 @@ export {
     getTrashNotes,
     searchNotes,
     askNotes,
-    reindexUserNotes,
     getNoteById,
     createNote,
     updateNote,

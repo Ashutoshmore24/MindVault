@@ -431,9 +431,9 @@ const HomePage = ({ user, setUser }) => {
     if (activeTag && !(Array.isArray(note.tags) && note.tags.includes(activeTag))) return false;
     return true;
   });
-  // Preserve semantic relevance order for Smart search unless user explicitly chose a sort
+  // Preserve relevance order for Smart search and Atlas Search unless user explicitly chose a sort
   const rawSearchNotes =
-    searchEngine === "vector" && !hasExplicitSort
+    (searchEngine === "vector" || searchEngine === "atlas-search") && !hasExplicitSort
       ? filteredSearchNotes
       : sortNotes(filteredSearchNotes, sortBy);
   const displayedSearchNotes = rawSearchNotes.slice(0, searchVisibleCount);
@@ -539,10 +539,10 @@ const HomePage = ({ user, setUser }) => {
   const engineLabel =
     searchEngine === "vector"
       ? "Smart search"
-      : searchEngine === "elasticsearch"
+      : searchEngine === "atlas-search"
         ? searchFallback
-          ? "Elasticsearch (fallback)"
-          : "Elasticsearch"
+          ? "Atlas Search (fallback)"
+          : "Atlas Search"
         : searchEngine === "mongodb-fallback" || searchEngine === "mongodb"
           ? searchFallback
             ? "Standard search (fallback)"

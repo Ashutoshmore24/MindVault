@@ -147,19 +147,14 @@ export const PRIVACY_SECTIONS = [
             "MindVault uses Gemini's unpaid tier for both generation and embeddings (gemini-embedding-2, 512 dimensions): Google may use submitted text, audio, retrieved note chunks, queries, and responses to improve its products, and human reviewers may read them. Generation requests set store: false. Text inputs are capped at 40,000 characters (300 characters for title during grammar fix). Summarize sends title and note content; Fix Grammar sends title and content as JSON; Suggest Title sends note content; Voice-to-Note sends the audio buffer (base64 + MIME type, up to 15 MB) to gemini-transcribe-1 on v1beta; Gemini Embedding 2 receives active note text chunks (title, tags, and body), Smart search queries, and Ask questions (archived and trashed notes are not indexed); Ask Your Notes sends your question and up to the top 5 retrieved note chunks, and for follow-up questions also sends recent in-memory chat exchanges (trimmed server-side to ~2,000 tokens and never stored by MindVault) solely to rewrite the question as standalone.",
           ],
           [
-            "MongoDB (Mongoose & connect-mongo)",
-            "Always (primary database).",
-            "Account profile records, hashed passwords, notes and AI summaries, vector embeddings and pending RAG sync jobs (NoteChunk and RagSyncJob), active sessions (14-day TTL), hashed auth tokens (24h / 30m TTL), and rolling 24-hour usage quota records.",
+            "MongoDB Atlas (Mongoose, connect-mongo & Atlas Search)",
+            "Always (primary database and search).",
+            "Account profile records, hashed passwords, notes and AI summaries, Atlas Search full-text/fuzzy index (user, tags, title, content, pin/archive/trash flags), vector embeddings and pending RAG sync jobs (NoteChunk and RagSyncJob), active sessions (14-day TTL), hashed auth tokens (24h / 30m TTL), and rolling 24-hour usage quota records.",
           ],
           [
             "Cloudinary",
             "When you upload a profile picture or attach images to a note.",
             "Profile avatars (resized to 400x400, max 5 MB, folder mindvault/avatars) and note images (max 5 per note, 5 MB each / 15 MB total, folder mindvault/notes). Replacing an avatar, removing an attachment, permanently deleting a note, or purging an account triggers deletion of the asset in Cloudinary.",
-          ],
-          [
-            "Elasticsearch (optional)",
-            "When configured on the server, for typo-tolerant search.",
-            "Active (non-archived, non-deleted) notes only: userId, isDeleted, isArchived, isPinned, hasSummary, title, content, tags, coverUrl, attachmentCount, createdAt, and updatedAt. Archived, trashed, permanently deleted notes, and purged accounts are removed from the search index.",
           ],
           [
             "Brevo",
@@ -220,7 +215,7 @@ export const PRIVACY_SECTIONS = [
       },
       {
         type: "p",
-        text: "Important limitation: MindVault does not provide end-to-end encryption. Notes are stored in MongoDB in readable form so the server can display them, export them, index active notes in Elasticsearch (when enabled), and send text or audio to Gemini when you click an AI button.",
+        text: "Important limitation: MindVault does not provide end-to-end encryption. Notes are stored in MongoDB in readable form so the server can display them, export them, search active notes with MongoDB Atlas Search, and send text or audio to Gemini when you click an AI button.",
       },
     ],
   },
@@ -277,7 +272,7 @@ export const PRIVACY_SECTIONS = [
         items: [
           "5-day grace period: requesting deletion does not erase your data right away. MindVault sets deletionScheduledAt and deleteAfter to 5 days in the future, logs you out immediately, and attempts to send a notice email via Brevo.",
           "Cancelling deletion: signing back in before the 5-day deadline automatically cancels scheduled deletion, clears both timestamps, and sends a confirmation email.",
-          "Permanent purge after 5 days: a cleanup job runs on server startup and every 6 hours (and is also checked on sign-in). Once the deadline passes, MindVault deletes your avatar and note images from Cloudinary, removes your notes from Elasticsearch, deletes your NoteChunk embeddings and RagSyncJob queue records, Note, AuthToken, legacy UsageEvent, matching session documents, and finally your User record.",
+          "Permanent purge after 5 days: a cleanup job runs on server startup and every 6 hours (and is also checked on sign-in). Once the deadline passes, MindVault deletes your avatar and note images from Cloudinary, deletes your NoteChunk embeddings and RagSyncJob queue records, Note, AuthToken, legacy UsageEvent, matching session documents, and finally your User record.",
           "Quota bucket note: rolling rate-limit counters stored in the usage_buckets collection are not explicitly deleted by the purge job; they expire automatically via MongoDB TTL within 24 hours.",
         ],
       },

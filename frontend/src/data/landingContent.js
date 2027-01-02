@@ -46,8 +46,8 @@ export const LANDING_BENTO_FEATURES = [
     id: "fuzzy-search",
     title: "Typo-Tolerant Search",
     description:
-      "Find notes fast with Elasticsearch fuzzy search—even if you mistype a word. Automatically falls back to standard MongoDB search when needed.",
-    badge: "Elasticsearch",
+      "Find notes fast with MongoDB Atlas Search fuzzy matching—even if you mistype a word. Automatically falls back to standard MongoDB matching when needed.",
+    badge: "Atlas Search",
     size: "third",
   },
   {
@@ -117,16 +117,16 @@ export const LANDING_SHOWCASES = [
     eyebrow: "Instant Fuzzy Search",
     title: "Misspell a word. Still find the exact note.",
     description:
-      "Debounced Elasticsearch queries match titles and body content with typo tolerance—so typing “ramn” surfaces your ramen recipe immediately, with the active search engine badge shown transparently.",
+      "Debounced MongoDB Atlas Search queries match titles, tags, and body content with typo tolerance—so typing “ramn” surfaces your ramen recipe immediately, with no separate third-party search service.",
     bullets: [
-      "Cached user-scoped filters exclude archived and deleted notes",
-      "Single-hop index results keep card rendering snappy",
-      "Automatic fallback to MongoDB search if Elasticsearch is unavailable",
+      "User-scoped filters exclude archived and deleted notes",
+      "Real-time indexing inside MongoDB Atlas with zero sync lag",
+      "Automatic fallback to standard MongoDB matching if the search index is unavailable",
     ],
     image: "/screenshots/search-typo.webp",
     width: 1920,
     height: 1200,
-    alt: "MindVault typo-tolerant search showing query 'ramn' matching the Spicy Miso Ramen Recipe with the Elasticsearch badge",
+    alt: "MindVault typo-tolerant search showing query 'ramn' matching the Spicy Miso Ramen Recipe",
     portrait: false,
   },
   {
@@ -165,7 +165,7 @@ export const LANDING_STEPS = [
     number: "03",
     title: "Find",
     description:
-      "Locate anything in milliseconds with typo-tolerant Elasticsearch search, Load More browsing, or your saved AI summaries.",
+      "Locate anything in milliseconds with typo-tolerant Atlas Search, Load More browsing, or your saved AI summaries.",
   },
 ];
 
@@ -221,7 +221,7 @@ export const LANDING_FAQ = [
   {
     question: "What happens if I misspell something in search?",
     answer:
-      "MindVault uses Elasticsearch fuzzy matching to find relevant notes even with typos in the title or body. If Elasticsearch is temporarily unavailable, search falls back automatically to standard MongoDB matching.",
+      "MindVault uses MongoDB Atlas Search fuzzy matching to find relevant notes even with typos in the title, tags, or body. If the Atlas Search index is unavailable, search falls back automatically to standard MongoDB matching.",
   },
   {
     question: "What are the image attachment limits?",

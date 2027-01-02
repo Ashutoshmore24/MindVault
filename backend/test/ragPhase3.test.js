@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 
 process.env.NODE_ENV = 'test';
-delete process.env.ELASTICSEARCH_NODE;
 
 const { default: Note } = await import('../src/models/Note.js');
 const { default: NoteChunk } = await import('../src/models/NoteChunk.js');
@@ -20,7 +19,6 @@ const {
   resetPolicyCacheForTests,
 } = await import('../src/utils/privacyPolicyRag.js');
 const { askNotes, searchNotes } = await import('../src/controllers/notes.controller.js');
-delete process.env.ELASTICSEARCH_NODE;
 
 const USER_A = new mongoose.Types.ObjectId('64e00000000000000000000a');
 const USER_B = new mongoose.Types.ObjectId('64e00000000000000000000b');
@@ -116,7 +114,6 @@ const mockFetchSequence = (responses) => {
 
 beforeEach(() => {
   process.env.GEMINI_API_KEY = 'test-gemini-key';
-  delete process.env.ELASTICSEARCH_NODE;
   delete process.env.RAG_MIN_SCORE;
   resetEmbeddingQuotaStateForTests();
   resetPolicyCacheForTests();
